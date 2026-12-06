@@ -1,0 +1,17 @@
+{
+  "player_state": {
+    "status": {"duration_ms": "215000", "paused": false, "playback_speed": 1, "progress_ms": "73000"},
+    "player_queue": {
+      "current_playable_index": 1,
+      "entity_id": "user:onyourwave",
+      "entity_type": "RADIO",
+      "playable_list": [
+        {"playable_id": "111", "album_id_optional": "11", "playable_type": "TRACK", "from": "radio"},
+        {"playable_id": "222", "album_id_optional": "22", "playable_type": "TRACK", "from": "radio"}
+      ]
+    }
+  },
+  "devices": [{"info": {"device_id": "phone", "title": "Phone", "type": "ANDROID"}}],
+  "active_device_id_optional": "phone",
+  "timestamp_ms": "1765000000000"
+}

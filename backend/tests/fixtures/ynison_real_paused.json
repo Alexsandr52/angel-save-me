@@ -1,0 +1,37 @@
+{
+ "player_state": {
+  "status": {
+   "paused": true,
+   "progress_ms": "0",
+   "duration_ms": "140800"
+  },
+  "player_queue": {
+   "entity_id": "user:onyourwave",
+   "entity_type": "RADIO",
+   "current_playable_index": 1,
+   "playable_list": [
+    {
+     "playable_id": "1",
+     "album_id_optional": "1",
+     "playable_type": "TRACK"
+    },
+    {
+     "playable_id": "119519958",
+     "album_id_optional": "28326384",
+     "playable_type": "TRACK",
+     "from": "desktop-playlist-playlist-default",
+     "title": "Навсегда"
+    }
+   ]
+  }
+ },
+ "devices": [
+  {
+   "info": {
+    "type": "IOS"
+   },
+   "is_offline": true
+  }
+ ],
+ "timestamp_ms": "1796554773189"
+}

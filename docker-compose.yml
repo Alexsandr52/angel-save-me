@@ -1,0 +1,28 @@
+services:
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DB_PATH: /data/angel.db
+      TZ: Europe/Moscow
+    volumes:
+      - angel-data:/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on: [backend]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend/public:/srv/www:ro
+      - caddy-data:/data
+    restart: unless-stopped
+
+volumes:
+  angel-data:
+  caddy-data:

@@ -1,0 +1,8 @@
+{
+  "player_state": {
+    "status": {"duration_ms": 0, "paused": true, "progress_ms": 0},
+    "player_queue": {"current_playable_index": -1, "playable_list": []}
+  },
+  "devices": [],
+  "timestamp_ms": "1765000000000"
+}

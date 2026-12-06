@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>палитры — angel save me</title>
+<style>
+  body { margin: 0; background: #151515; color: #ddd; font: 15px/1.4 ui-monospace, monospace; }
+  .wrap { display: flex; gap: 24px; padding: 24px; overflow-x: auto; }
+  figure { margin: 0; flex: none; }
+  figcaption { margin-bottom: 8px; }
+  figcaption b { color: #fff; }
+  iframe { width: 390px; height: 760px; border: 1px solid #333; border-radius: 18px; background: #000; }
+  a { color: #fff; }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap"></div>
+<script>
+const T = [
+  ["redshift", "redshift", "кровь + инфракрасный, космос"],
+  ["blood", "кровь", "чёрный, белый и один красный"],
+  ["bone", "кость", "тёплый чёрный, цвет кости, алый"],
+  ["ice", "лёд", "холодный серо-голубой, красный акцент"],
+  ["infrared", "инфракрасный", "красный с оранжевым"],
+  ["ctos", "текущая", "циан и маджента"],
+];
+for (const [id, name, desc] of T) {
+  const f = document.createElement("figure");
+  f.innerHTML = `<figcaption><b>${name}</b> — ${desc} · <a href="/?theme=${id}">выбрать</a></figcaption>
+    <iframe src="/?noboot&preview&theme=${id}"></iframe>`;
+  document.getElementById("wrap").append(f);
+}
+</script>
+</body>
+</html>
