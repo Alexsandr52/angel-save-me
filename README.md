@@ -26,6 +26,14 @@ DEMO=1 DB_PATH=./angel.db .venv/bin/uvicorn app.main:app --reload
 # фронт: любой статический сервер из frontend/public с прокси /api -> :8000 (или через Caddy)
 ```
 
+### Обновление со старой версии
+Бэкенд теперь работает не от root (uid 10001). Права на старый том с базой entrypoint исправляет сам при старте.
+
+### Отладка
+`YNISON_DUMP=путь` пишет последнее сырое сообщение Ynison в файл. В нём данные аккаунта и устройств: в проде оставлять пустым.
+`index.html` обрабатывается шаблонами Caddy (`{{env "PUBLIC_DOMAIN"}}` в og:image). При локальном запуске через
+`STATIC_DIR` шаблон не раскрывается: на вёрстку это не влияет, ломается только превью ссылки.
+
 ## Тесты
 ```bash
 cd backend && .venv/bin/pytest
@@ -34,6 +42,14 @@ cd backend && .venv/bin/pytest
 ## API (всё только на чтение)
 `/api/now`, `/api/stream` (SSE: track/status/progress), `/api/history`, `/api/mood?range=24h|7d|30d`,
 `/api/playlist`, `/api/wave`, `/api/health`.
+
+## Публичный доступ (ссылка в био Telegram)
+- Страница открывается во встроенном браузере Telegram; при возврате из фона поток SSE переподключается сам.
+- Превью ссылки в чатах: `og:*` в `index.html`, картинка `frontend/public/og.png`.
+- Лимиты SSE: `SSE_MAX_TOTAL` (по умолчанию 300) и `SSE_MAX_PER_IP` (4). Время в журнале округляется до
+  `HISTORY_TIME_STEP_S` (900 с); «сейчас играет» показывается в реальном времени.
+- Ссылки на music.yandex.ru из браузера Telegram на iOS могут открыться внутри него, а не в приложении Яндекса.
+- Отчёт аудита: `docs/security-audit.md`.
 
 ## Ограничения
 - API Яндекс Музыки неофициальное; протокол Ynison может поменяться. Фикстуры в `backend/tests/fixtures`

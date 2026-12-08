@@ -1,5 +1,8 @@
 {$PUBLIC_DOMAIN:localhost} {
-	encode gzip
+	# SSE не сжимаем: gzip может копить события в буфере
+	@compressible not path /api/stream
+	encode @compressible gzip
+
 	handle /api/* {
 		reverse_proxy backend:8000 {
 			# SSE: не буферизовать
@@ -8,11 +11,25 @@
 	}
 	handle {
 		root * /srv/www
+		# HTML как шаблон: index.html берёт абсолютный адрес для og:image / og:url из {{env "PUBLIC_DOMAIN"}}
+		templates
 		file_server
 	}
+
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy same-origin
 		-Server
 	}
+	# HSTS только для настоящего домена: иначе браузер на год запомнит https для localhost
+	@public not host localhost 127.0.0.1
+	header @public Strict-Transport-Security "max-age=31536000"
+	@app not path /palettes.html
+	header @app {
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://*.yandex.net; connect-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+	}
+	# страница выбора палитр: служебная, с inline-стилями и скриптом из констант
+	header /palettes.html Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 }

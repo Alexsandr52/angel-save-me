@@ -70,7 +70,8 @@ const fmt = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
-const clock = (ts) => new Date(ts * 1000).toLocaleTimeString("ru-RU", { hour12: false });
+// журнал приходит с временем, округлённым сервером; секунды не показываем
+const clock = (ts) => new Date(ts * 1000).toLocaleTimeString("ru-RU", { hour12: false, hour: "2-digit", minute: "2-digit" });
 const el = (tag, props = {}, ...kids) => {
   const n = Object.assign(document.createElement(tag), props);
   for (const k of kids) n.append(k);
@@ -185,14 +186,34 @@ function toggleSync(on = !state.sync) {
 }
 
 // ---------- SSE ----------
+let es = null, retryTimer = 0, retryDelay = 5000;
+const setConn = (cls, text) => { $("conn").className = `dot ${cls}`; $("conn-text").textContent = text; };
 function connect() {
-  const es = new EventSource("/api/stream");
-  const setConn = (cls, text) => { $("conn").className = `dot ${cls}`; $("conn-text").textContent = text; };
-  es.onopen = () => setConn("live", "связь установлена");
-  es.onerror = () => setConn("err", "потеря связи, повтор…");
+  clearTimeout(retryTimer);
+  if (es) es.close();
+  es = new EventSource("/api/stream");
+  es.onopen = () => { retryDelay = 5000; setConn("live", "связь установлена"); };
+  es.onerror = () => {
+    if (es.readyState !== EventSource.CLOSED) return setConn("err", "потеря связи, повтор…");
+    // сервер ответил не 200 (лимит 429/503, деплой 502): EventSource сам не повторит — повторяем мы
+    setConn("err", "станция занята, повтор…");
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, retryDelay + Math.random() * 2000);
+    retryDelay = Math.min(retryDelay * 2, 60_000);
+  };
   for (const ev of ["track", "status", "progress"]) {
     es.addEventListener(ev, (e) => renderNow(JSON.parse(e.data), ev));
   }
+}
+// Встроенный браузер Telegram замораживает страницу в фоне и рвёт поток.
+// При возврате обновляем состояние и, если EventSource сдался, открываем его заново.
+function resume() {
+  if (document.hidden) return;
+  // "track": если в фоне сменился трек, обновятся журнал и лента синхрона (renderNow сверяет id)
+  api("/api/now")
+    .then((n) => { if (!state.now || n.server_time >= state.now.server_time) renderNow(n, "track"); }) // не затираем более свежее из SSE
+    .catch((e) => { console.warn("resume /api/now", e); setConn("err", "нет связи со станцией"); });
+  if (!es || es.readyState === EventSource.CLOSED) connect();
 }
 
 // ---------- mood ----------
@@ -341,6 +362,8 @@ async function main() {
   });
   try { renderNow(await api("/api/now"), "status"); } catch { /* SSE догонит */ }
   connect();
+  document.addEventListener("visibilitychange", resume);
+  addEventListener("pageshow", (e) => { if (e.persisted) resume(); });
   loadMood(); loadHistory(); loadPlaylist(); loadWave();
   const utc = () => ($("utc").textContent = new Date().toISOString().slice(11, 19));
   utc();

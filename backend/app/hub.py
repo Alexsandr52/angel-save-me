@@ -93,6 +93,13 @@ class Hub:
         }
 
     # ---------- подписки SSE ----------
+    # В очереди подписчика: строка SSE или CLOSE — «поток закрыт сервером, переподключись».
+    CLOSE = None
+
+    @property
+    def subscriber_count(self) -> int:
+        return len(self._subs)
+
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=32)
         self._subs.add(q)
@@ -101,14 +108,23 @@ class Hub:
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self._subs.discard(q)
 
+    def _put(self, q: asyncio.Queue, payload: str) -> None:
+        try:
+            q.put_nowait(payload)
+        except asyncio.QueueFull:
+            # Медленный клиент: отписываем и закрываем его поток, иначе он молча «замёрзнет».
+            # EventSource сам переподключится и получит свежий снапшот.
+            self._subs.discard(q)
+            log.info("SSE: slow subscriber dropped, %d left", len(self._subs))
+            while not q.empty():
+                q.get_nowait()
+            q.put_nowait(self.CLOSE)
+
     def _broadcast(self, event: str) -> None:
         self._last_status = self.status()
         payload = f"event: {event}\ndata: {json.dumps(self.snapshot(), ensure_ascii=False)}\n\n"
         for q in list(self._subs):
-            try:
-                q.put_nowait(payload)
-            except asyncio.QueueFull:  # медленный клиент — выкидываем, он переподключится
-                self._subs.discard(q)
+            self._put(q, payload)
 
     # ---------- приём состояния ----------
     async def on_state(self, new: PlayerState) -> None:
@@ -161,10 +177,7 @@ class Hub:
             if self.status() != self._last_status:  # истекла оценка «играет» — сообщим фронту
                 self._broadcast("status")
             for q in list(self._subs):
-                try:
-                    q.put_nowait(": ping\n\n")
-                except asyncio.QueueFull:
-                    self._subs.discard(q)
+                self._put(q, ": ping\n\n")
 
 
 # ---------- demo-источник для разработки фронта без токена ----------

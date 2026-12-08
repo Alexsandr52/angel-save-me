@@ -168,7 +168,11 @@ class YnisonClient:
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:  # сеть, протокол, авторизация — логируем и переподключаемся
-                    log.warning("ynison session failed: %r", e)
+                    # не %r: repr ошибок aiohttp содержит заголовки запроса, то есть OAuth-токен
+                    # сетевые ошибки — одной строкой; прочие (наш код, разбор) — со стеком.
+                    # Токен из трейсбека вырезает RedactToken (app.main).
+                    net = isinstance(e, (aiohttp.ClientError, asyncio.TimeoutError, OSError))
+                    log.warning("ynison session failed: %s: %s", type(e).__name__, e, exc_info=not net)
                 finally:
                     self.connected = False
                 if time.time() - started > 60:

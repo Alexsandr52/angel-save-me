@@ -2,6 +2,7 @@
 
 import logging
 import time
+from collections import OrderedDict
 
 from yandex_music import ClientAsync
 
@@ -9,6 +10,7 @@ from .models import PlayerState, Track
 
 log = logging.getLogger(__name__)
 COVER_SIZE = "400x400"
+TRACK_CACHE_MAX = 2000
 
 
 def cover_url(uri: str | None) -> str | None:
@@ -35,7 +37,7 @@ class Yandex:
     def __init__(self, token: str):
         self._token = token
         self.client: ClientAsync | None = None
-        self._tracks: dict[str, Track] = {}
+        self._tracks: OrderedDict[str, Track] = OrderedDict()  # LRU, не растёт бесконечно
         self._likes: set[str] = set()
         self._likes_at = 0.0
         self._playlist: tuple[float, dict] | None = None
@@ -46,12 +48,15 @@ class Yandex:
 
     async def track(self, track_id: str) -> Track | None:
         if track_id in self._tracks:
+            self._tracks.move_to_end(track_id)
             return self._tracks[track_id]
         res = await self.client.tracks([track_id])
         if not res:
             return None
         tr = to_track(res[0])
         self._tracks[track_id] = tr
+        if len(self._tracks) > TRACK_CACHE_MAX:
+            self._tracks.popitem(last=False)
         return tr
 
     async def is_liked(self, track_id: str) -> bool:

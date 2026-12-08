@@ -104,3 +104,12 @@ def test_restart_does_not_duplicate_play():
     h2 = Hub(store, lookup, liked, 0.3, True, clock)  # «перезапуск»
     run(h2.on_state(PlayerState("1", None, 20_000, 100_000, False, True)))
     assert len(store.history()) == 1
+
+
+def test_slow_subscriber_gets_close_marker():
+    hub, _ = make()
+    q = hub.subscribe()
+    for _ in range(40):
+        hub._broadcast("progress")
+    assert hub.subscriber_count == 0
+    assert q.qsize() == 1 and q.get_nowait() is Hub.CLOSE

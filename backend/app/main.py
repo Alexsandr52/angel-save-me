@@ -3,6 +3,8 @@ import contextlib
 import json
 import logging
 import time
+from collections import Counter
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -12,7 +14,45 @@ from .config import settings
 from .hub import Hub, demo_lookup, demo_source
 from .store import Store
 
+class RedactToken(logging.Filter):
+    """Последний рубеж: вырезает OAuth-токен из любой строки лога (в т.ч. из трейсбеков)."""
+
+    def __init__(self, secret: str):
+        super().__init__()
+        self._secret = secret
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not self._secret:
+            return True
+        try:
+            self._redact(record)
+        except Exception:  # фильтр не должен ронять вызывающий код; args могли содержать токен
+            record.msg, record.args = "<log record unformattable>", None
+            record.exc_info = record.exc_text = None
+        return True
+
+    def _redact(self, record: logging.LogRecord) -> None:
+        msg = record.getMessage()
+        exc = logging.Formatter().formatException(record.exc_info) if record.exc_info else ""
+        if self._secret in msg or self._secret in exc:
+            record.msg = msg.replace(self._secret, "***")
+            record.args = None
+            if exc:
+                record.msg += "\n" + exc.replace(self._secret, "***")
+                record.exc_info = None
+                record.exc_text = None
+
+
+def install_redaction(secret: str) -> None:
+    """Фильтр на все обработчики: корневые и uvicorn (у них свои обработчики и propagate=False)."""
+    for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+        for h in logging.getLogger(name).handlers:
+            if not any(isinstance(f, RedactToken) for f in h.filters):
+                h.addFilter(RedactToken(secret))
+
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+install_redaction(settings.yandex_token)
 log = logging.getLogger("angel")
 
 RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
@@ -23,7 +63,7 @@ async def _no_like(_: str) -> bool:
 
 
 async def _fallback_poller(hub: Hub, yandex, ynison) -> None:
-    """Если Ynison молчит больше минуты — берём текущий трек из очереди."""
+    """Если Ynison не подключён или молчит больше 10 минут — берём текущий трек из очереди."""
     while True:
         await asyncio.sleep(settings.poll_interval_s)
         if ynison.connected and time.time() - ynison.last_message_at < 600:
@@ -36,6 +76,7 @@ async def _fallback_poller(hub: Hub, yandex, ynison) -> None:
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
+    install_redaction(settings.yandex_token)  # uvicorn мог перенастроить логи после импорта
     store = Store(settings.db_path)
     tasks: list[asyncio.Task] = []
     app.state.yandex = None
@@ -72,27 +113,85 @@ async def now(request: Request):
     return request.app.state.hub.snapshot()
 
 
+class _Streams:
+    """Учёт открытых SSE-потоков: всего и по IP."""
+
+    def __init__(self):
+        self.total = 0
+        self.per_ip: Counter[str] = Counter()
+        self._warned_at = 0.0
+
+    def _reject(self, code: int, text: str, ip: str) -> HTTPException:
+        if time.time() - self._warned_at > 60:  # не чаще раза в минуту: под нагрузкой лог не зальёт
+            self._warned_at = time.time()
+            log.warning("SSE %s: %s (ip=%s, total=%d, from ip=%d)", code, text, ip, self.total, self.per_ip[ip])
+        return HTTPException(code, text, headers={"Retry-After": "30"})
+
+    def acquire(self, ip: str) -> None:
+        if self.total >= settings.sse_max_total:
+            raise self._reject(503, "too many listeners", ip)
+        if self.per_ip[ip] >= settings.sse_max_per_ip:
+            raise self._reject(429, "too many streams from this address", ip)
+        self.total += 1
+        self.per_ip[ip] += 1
+
+    def release(self, ip: str) -> None:
+        self.total -= 1
+        self.per_ip[ip] -= 1
+        if self.per_ip[ip] <= 0:
+            del self.per_ip[ip]
+
+
+streams = _Streams()
+
+
+class _SSEResponse(StreamingResponse):
+    """Освобождает слот потока в любом случае: даже если генератор так и не стартовал."""
+
+    def __init__(self, content, on_close, **kw):
+        super().__init__(content, **kw)
+        self._on_close = on_close
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._on_close()
+
+
 @app.get("/api/stream")
 async def stream(request: Request):
     hub = request.app.state.hub
+    ip = request.client.host if request.client else "?"
+    # слот занимаем сразу, без await между проверкой и учётом: параллельный залп не проскочит лимит
+    streams.acquire(ip)
     q = hub.subscribe()
+    closed = False
+
+    def close():
+        nonlocal closed
+        if not closed:
+            closed = True
+            hub.unsubscribe(q)
+            streams.release(ip)
 
     async def gen():
-        try:
-            yield "retry: 3000\n\n"
-            yield f"event: status\ndata: {json.dumps(hub.snapshot(), ensure_ascii=False)}\n\n"
-            while True:
-                if await request.is_disconnected():
-                    break
-                try:
-                    yield await asyncio.wait_for(q.get(), timeout=30)
-                except asyncio.TimeoutError:
-                    continue
-        finally:
-            hub.unsubscribe(q)
+        yield "retry: 3000\n\n"
+        yield f"event: status\ndata: {json.dumps(hub.snapshot(), ensure_ascii=False)}\n\n"
+        while True:
+            if await request.is_disconnected():
+                break
+            try:
+                item = await asyncio.wait_for(q.get(), timeout=30)
+            except asyncio.TimeoutError:
+                continue
+            if item is hub.CLOSE:  # не успевал читать — закрываем, браузер переподключится
+                break
+            yield item
 
-    return StreamingResponse(
+    return _SSEResponse(
         gen(),
+        close,
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -101,8 +200,12 @@ async def stream(request: Request):
 @app.get("/api/history")
 async def history(request: Request, limit: int = Query(50, ge=1, le=200)):
     rows = request.app.state.store.history(limit)
+    step = max(1, settings.history_time_step_s)
     return [
-        {k: r[k] for k in ("track_id", "title", "artists", "album_id", "genre", "cover", "started_at", "skipped", "liked")}
+        {
+            **{k: r[k] for k in ("track_id", "title", "artists", "album_id", "genre", "cover", "skipped", "liked")},
+            "started_at": int(r["started_at"] // step * step),  # без точного времени: приватность
+        }
         for r in rows
     ]
 
@@ -133,7 +236,7 @@ async def wave(request: Request):
         "my_wave": settings.wave_url or None,
         "track": t["url"] if t else None,
         "genre": t["genre"] if t else None,
-        "genre_url": f"https://music.yandex.ru/genre/{t['genre']}" if t and t.get("genre") else None,
+        "genre_url": f"https://music.yandex.ru/genre/{quote(t['genre'], safe='')}" if t and t.get("genre") else None,
     }
 
 

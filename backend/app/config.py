@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     poll_interval_s: float = 15.0
     # трек считается пропущенным, если прослушан меньше этой доли
     skip_ratio: float = 0.3
+    # защита публичного SSE: всего потоков и потоков с одного IP
+    sse_max_total: int = 300
+    sse_max_per_ip: int = 10  # мобильный NAT: много людей за одним адресом
+    # время в публичном журнале округляется вниз до этого шага (приватность)
+    history_time_step_s: int = 900
 
 
 settings = Settings()
