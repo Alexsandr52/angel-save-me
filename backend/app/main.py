@@ -6,10 +6,14 @@ import time
 from collections import Counter
 from urllib.parse import quote
 
+from datetime import date
+
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from . import mood
+from .inbox import MAX_LEN, RateLimit, clean
 from .config import settings
 from .hub import Hub, demo_lookup, demo_source
 from .store import Store
@@ -43,12 +47,23 @@ class RedactToken(logging.Filter):
                 record.exc_text = None
 
 
+class DropMessageAccess(logging.Filter):
+    """Вырезает из access-лога uvicorn запросы к /api/msg: там IP, а отправителя мы не записываем."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args if isinstance(record.args, tuple) else ()
+        return not (len(args) >= 3 and str(args[2]).startswith("/api/msg"))
+
+
 def install_redaction(secret: str) -> None:
     """Фильтр на все обработчики: корневые и uvicorn (у них свои обработчики и propagate=False)."""
     for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
         for h in logging.getLogger(name).handlers:
             if not any(isinstance(f, RedactToken) for f in h.filters):
                 h.addFilter(RedactToken(secret))
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, DropMessageAccess) for f in access.filters):
+        access.addFilter(DropMessageAccess())
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -74,6 +89,16 @@ async def _fallback_poller(hub: Hub, yandex, ynison) -> None:
             log.exception("queue poll failed")
 
 
+async def _backfill(yandex, store: Store) -> None:
+    """Громкость и цвета обложек для записей, сделанных до появления этих признаков (30 дней)."""
+    try:
+        n = await yandex.backfill_features(store, time.time() - RANGES["30d"])
+        if n:
+            log.info("mood features backfilled for %d tracks", n)
+    except Exception:
+        log.exception("mood features backfill failed")
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     install_redaction(settings.yandex_token)  # uvicorn мог перенастроить логи после импорта
@@ -96,6 +121,7 @@ async def lifespan(app: FastAPI):
         ynison = YnisonClient(settings.yandex_token, hub.on_state, settings.ynison_dump)
         tasks.append(asyncio.create_task(ynison.run()))
         tasks.append(asyncio.create_task(_fallback_poller(hub, yandex, ynison)))
+        tasks.append(asyncio.create_task(_backfill(yandex, store)))
         app.state.yandex = yandex
     tasks.append(asyncio.create_task(hub.keepalive()))
     app.state.hub = hub
@@ -238,6 +264,39 @@ async def wave(request: Request):
         "genre": t["genre"] if t else None,
         "genre_url": f"https://music.yandex.ru/genre/{quote(t['genre'], safe='')}" if t and t.get("genre") else None,
     }
+
+
+class Message(BaseModel):
+    text: str
+
+
+_msg_limit = RateLimit(settings.msg_per_ip, settings.msg_window_s)
+
+
+@app.post("/api/msg", status_code=204)
+async def post_message(request: Request, body: Message):
+    """Анонимное сообщение. Сохраняется только текст и дата; IP используется лишь для лимита в памяти.
+
+    Ничего не логируем: ни текст, ни адрес (в том числе при отказах).
+    """
+    origin = request.headers.get("origin")
+    if origin and origin.split("://", 1)[-1] != request.headers.get("host"):
+        raise HTTPException(403, "foreign origin")
+    if not request.headers.get("content-type", "").startswith("application/json"):
+        raise HTTPException(415, "json only")
+    text = clean(body.text)
+    if not text:
+        raise HTTPException(422, "empty")
+    if len(text) > MAX_LEN:
+        raise HTTPException(413, f"max {MAX_LEN} chars")
+    ip = request.client.host if request.client else "?"
+    if not _msg_limit.allow(ip):
+        raise HTTPException(429, "slow down", headers={"Retry-After": str(settings.msg_window_s)})
+    store = request.app.state.store
+    today = date.today().isoformat()
+    if store.count_messages(today) >= settings.msg_per_day or store.count_messages() >= settings.msg_store_max:
+        raise HTTPException(507, "inbox full")
+    store.add_message(text, today)
 
 
 @app.get("/api/health")

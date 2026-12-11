@@ -30,6 +30,11 @@
 	header @app {
 		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://*.yandex.net; connect-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 	}
+	# сайт без сборки, имена файлов не меняются: браузер обязан сверять ETag, иначе после деплоя
+	# держит старые app.js/style.css часами. Шрифт и картинки можно кэшировать надолго.
+	@code path / /index.html /palettes.html /js/* /style.css
+	header @code Cache-Control "no-cache"
+	header /fonts/* Cache-Control "public, max-age=31536000, immutable"
 	# страница выбора палитр: служебная, с inline-стилями и скриптом из констант
 	header /palettes.html Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 }

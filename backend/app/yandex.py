@@ -19,6 +19,20 @@ def cover_url(uri: str | None) -> str | None:
     return "https://" + uri.replace("%%", COVER_SIZE)
 
 
+PLACEHOLDER_COLOR = "#999999"  # так Яндекс отдаёт цвета обложки, когда их не посчитал
+
+
+def features(t) -> dict:
+    """Громкость и цвета обложки трека: сигналы для настроения точнее, чем жанр альбома."""
+    r128 = getattr(t, "r128", None)
+    colors = getattr(t, "derived_colors", None)
+    avg = getattr(colors, "average", None)
+    accent = getattr(colors, "accent", None)
+    if avg == PLACEHOLDER_COLOR and accent == PLACEHOLDER_COLOR:
+        avg = accent = None
+    return {"loudness": getattr(r128, "i", None), "color_avg": avg, "color_accent": accent}
+
+
 def to_track(t) -> Track:
     album = t.albums[0] if t.albums else None
     return Track(
@@ -30,6 +44,7 @@ def to_track(t) -> Track:
         genre=album.genre if album else None,
         duration_ms=t.duration_ms or 0,
         cover=cover_url(t.cover_uri or (album.cover_uri if album else None)),
+        **features(t),
     )
 
 
@@ -58,6 +73,16 @@ class Yandex:
         if len(self._tracks) > TRACK_CACHE_MAX:
             self._tracks.popitem(last=False)
         return tr
+
+    async def backfill_features(self, store, since: float, batch: int = 50) -> int:
+        """Дозаполняет громкость и цвета у старых записей истории. Возвращает число треков."""
+        ids = store.missing_features(since)
+        done = 0
+        for i in range(0, len(ids), batch):
+            for t in await self.client.tracks(ids[i : i + batch]):
+                store.set_features(str(t.id), **features(t))
+                done += 1
+        return done
 
     async def is_liked(self, track_id: str) -> bool:
         if time.time() - self._likes_at > 600:

@@ -40,7 +40,7 @@ body::before {
 html, body { background: transparent; }
 html { background: var(--void); }
 .crt {
-  pointer-events: none; position: fixed; inset: 0; z-index: 10;
+  pointer-events: none; position: fixed; inset: 0; z-index: 10; overflow: hidden;
   background: repeating-linear-gradient(to bottom, rgba(255,255,255,.03) 0 1px, transparent 1px 3px);
 }
 
@@ -100,6 +100,7 @@ html { background: var(--void); }
 .np-artist { color: var(--sig); overflow-wrap: anywhere; }
 .np-meta { font-size: .8rem; color: var(--dim); display: flex; gap: 1ch; }
 .np-meta #np-genre:not(:empty)::before { content: "/ "; }
+.np-meta #np-via:not(:empty)::before { content: "· "; }
 .bar { height: 6px; background: var(--line); }
 .fill { height: 100%; width: 0; background: var(--sig); }
 .times { display: flex; justify-content: space-between; font-size: .8rem; color: var(--dim); margin-top: .3rem; }
@@ -221,11 +222,84 @@ html { background: var(--void); }
   .cover-wrap { width: min(100%, 34dvh); }
   .np-title { font-size: 1.2rem; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .btn:active, .btn.fire, .btn-alt[aria-pressed="true"] /* волна: на всю ширину, контур красный */
+/* волна: на всю ширину, контур красный */
 .btn-wave { grid-column: 1 / -1; }
 .btn-alt.btn-wave, .btn-wave { --bc: var(--act); }
-.lamp { animation: none; }
-  .cursor { animation: none; }
-  .cover-wrap.swap { animation: none; }
+
+/* ---------- постоянная анимация ---------- */
+/* подвисание: строка на миг съезжает и двоится */
+.hang { transform: translateX(2px); text-shadow: -2px 0 var(--act), 2px 0 var(--sig); }
+span.hang { display: inline-block; } /* у строчных элементов transform иначе не работает */
+
+/* ---------- сбои (js: glitchLoop) ---------- */
+/* картинка пропала: остаётся рамка, «шум» и надпись */
+.cover-wrap.gl-lost img { visibility: hidden; }
+.cover-wrap.gl-lost .no-cover { visibility: hidden; }
+.cover-wrap.gl-lost::after {
+  content: "сигнал потерян"; position: absolute; inset: 6px; display: grid; place-items: center;
+  color: var(--act); font-size: .85rem; letter-spacing: .2em;
+  background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--ink) 9%, transparent) 0 2px, transparent 2px 5px);
+  animation: static-roll .18s steps(3) infinite;
+}
+@keyframes static-roll { to { background-position: 0 5px; } }
+/* обложку рвёт на полосы */
+.cover-wrap.gl-tear img { animation: tear .42s steps(1) 1; }
+@keyframes tear {
+  0% { clip-path: inset(12% 0 62% 0); transform: translateX(-9px); }
+  20% { clip-path: inset(48% 0 18% 0); transform: translateX(12px); filter: hue-rotate(90deg) contrast(1.6); }
+  40% { clip-path: inset(0 0 80% 0); transform: translateX(-4px); }
+  60% { clip-path: inset(70% 0 4% 0); transform: translateX(6px); filter: invert(1); }
+  80% { clip-path: inset(30% 0 30% 0); transform: none; }
+  100% { clip-path: none; transform: none; filter: none; }
+}
+/* битые блоки */
+.gl-blocks { position: absolute; inset: 6px; pointer-events: none; mix-blend-mode: difference; }
+.gl-blocks i { position: absolute; }
+/* элемент «падает» и рывками встаёт на место */
+.gl-drop { animation: drop .9s steps(9) 1; }
+@keyframes drop {
+  0% { transform: none; opacity: 1; }
+  12% { transform: translateY(4px) rotate(-1.5deg); }
+  25% { transform: translateY(12px) rotate(2deg); opacity: .4; }
+  38% { transform: translateY(18px) rotate(3deg); opacity: 0; }
+  62% { transform: translateY(-3px); opacity: 0; }
+  75% { transform: translateY(-3px); opacity: 1; }
+  88% { transform: translateX(2px); opacity: .6; }
+  100% { transform: none; opacity: 1; }
+}
+/* расслоение по цветам */
+.gl-split { text-shadow: -3px 0 var(--act), 3px 0 var(--sig); filter: drop-shadow(-3px 0 var(--act)) drop-shadow(3px 0 var(--sig)); }
+/* весь экран дёрнуло */
+.gl-shake { animation: shake .26s steps(3) 1; }
+@keyframes shake { 33% { transform: translate(-3px, 2px); } 66% { transform: translate(4px, -1px); } 100% { transform: none; } }
+.halo { animation: halo 3.6s ease-in-out infinite; }
+@keyframes halo {
+  50% { filter: drop-shadow(0 0 9px color-mix(in srgb, var(--sig) 85%, transparent)); }
+}
+.dot.live { animation: ping 2.4s ease-out infinite; }
+@keyframes ping {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sig) 70%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 7px transparent; }
+}
+.cover-wrap .scan { background-size: 100% 200%; animation: sweep 7s linear infinite; }
+@keyframes sweep { to { background-position: 0 -200%; } }
+/* ЭЛТ: медленная светлая полоса сверху вниз */
+.crt::after {
+  content: ""; position: absolute; left: 0; right: 0; top: -20%; height: 18%;
+  background: linear-gradient(transparent, rgba(255,255,255,.025) 50%, transparent);
+  animation: roll 11s linear infinite;
+}
+@keyframes roll { to { transform: translateY(700%); } }
+/* редкий короткий сбой сигнала на названии, только пока играет */
+[data-status="playing"] .np-title { animation: glitch 9s steps(1) infinite; }
+@keyframes glitch {
+  0%, 93%, 100% { text-shadow: none; transform: none; }
+  94% { text-shadow: -2px 0 var(--act), 2px 0 var(--sig); transform: translateX(1px); }
+  95% { text-shadow: 2px 0 var(--act), -1px 0 var(--sig); transform: translateX(-2px); clip-path: inset(10% 0 40% 0); }
+  96% { text-shadow: none; transform: none; clip-path: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active, .btn.fire, .lamp, .cursor, .cover-wrap.swap,
+  .halo, .dot.live, .cover-wrap .scan, .crt::after, [data-status="playing"] .np-title { animation: none; }
 }

@@ -55,6 +55,101 @@ function sky() {
   requestAnimationFrame(frame);
 }
 
+// ---------- расшифровка и подвисания ----------
+// Текст «принимается по каналу»: сначала мусор, потом символы встают на место слева направо.
+const NOISE = "█▓▒░#%&@$*<>/\\|=+?01ΞΔΣЖЩЫЮ";
+const noise = () => NOISE[Math.floor(Math.random() * NOISE.length)];
+function decode(node, text, ms = 650) {
+  if (node.dataset.text === text) return; // уже показан (progress-события приходят часто)
+  node.dataset.text = text;
+  const token = (node._decode = {}); // новая расшифровка отменяет предыдущую
+  if (reduced || !text) { node.textContent = text; return; }
+  const start = performance.now();
+  const step = (now) => {
+    if (node._decode !== token) return;
+    const k = Math.min(1, (now - start) / ms);
+    const fixed = Math.floor(k * text.length);
+    let out = text.slice(0, fixed);
+    for (let i = fixed; i < text.length; i++) out += text[i] === " " ? " " : noise();
+    node.textContent = out;
+    if (k < 1) requestAnimationFrame(step); else node.textContent = text;
+  };
+  requestAnimationFrame(step);
+}
+// ---------- сбои: станция постоянно ломается и чинится ----------
+// Каждые 1–2.5 с один случайный сбой; каждый сам откатывается через долю секунды.
+const HANG_TARGETS = ["np-title", "np-artist", "np-status", "mood-label", "utc"];
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
+const visible = (n) => n && n.offsetParent && !n.classList.contains("gl-busy");
+
+// на время сбоя вешает класс и снимает его потом; занятый элемент второй раз не ломаем
+function glitch(node, cls, ms) {
+  if (!visible(node)) return false;
+  node.classList.add("gl-busy", cls);
+  setTimeout(() => node.classList.remove("gl-busy", cls), ms);
+  return true;
+}
+
+// текст: на миг ломаются 1–3 символа, строка двоится
+function hangText() {
+  const pool = [...HANG_TARGETS.map($), ...document.querySelectorAll(".view:not([hidden]) .path")]
+    .filter((n) => visible(n) && n.textContent.trim() && !n.children.length
+      && !(n.dataset.text && n.textContent !== n.dataset.text)); // не трогаем то, что ещё расшифровывается
+  const node = pick(pool);
+  if (!node) return;
+  const orig = node.textContent;
+  const chars = [...orig];
+  for (let i = 0; i < 1 + Math.floor(Math.random() * 3); i++) {
+    const at = Math.floor(Math.random() * chars.length);
+    if (chars[at] !== " ") chars[at] = noise();
+  }
+  const broken = chars.join("");
+  node.textContent = broken;
+  glitch(node, "hang", rnd(90, 320));
+  // за это время текст мог обновиться по-настоящему (новый трек) — тогда не трогаем
+  setTimeout(() => { if (node.textContent === broken) node.textContent = orig; }, 330);
+}
+
+// обложка: битые блоки поверх картинки
+function coverBlocks() {
+  const wrap = $("cover-wrap");
+  if (!visible(wrap)) return;
+  const layer = el("div", { className: "gl-blocks" });
+  for (let i = 0; i < 4 + Math.floor(Math.random() * 7); i++) {
+    const b = el("i");
+    b.style.cssText = `left:${rnd(0, 85)}%;top:${rnd(0, 92)}%;width:${rnd(6, 40)}%;height:${rnd(2, 9)}%;`
+      + `background:var(${pick(["--act", "--sig", "--void", "--ink"])});opacity:${rnd(0.5, 1)}`;
+    layer.append(b);
+  }
+  wrap.append(layer);
+  setTimeout(() => layer.remove(), rnd(120, 380));
+}
+
+const GLITCHES = [
+  [4, hangText],
+  [2, () => glitch($("cover-wrap"), "gl-lost", rnd(400, 1600))], // картинка пропала: «сигнал потерян»
+  [3, () => glitch($("cover-wrap"), "gl-tear", 420)], // обложку рвёт на полосы
+  [3, coverBlocks],
+  [3, () => glitch(pick([...document.querySelectorAll( // элемент «падает» и встаёт на место
+    ".view:not([hidden]) .btn, .np-meta, .tabs button, .station-time, .link-state, .view:not([hidden]) .path, .progress, .logo")]
+    .filter(visible)), "gl-drop", 900)],
+  [2, () => glitch(pick([$("np-title"), $("np-artist"), $("cover"), document.querySelector(".tabs")]), "gl-split", rnd(150, 400))],
+  [1, () => glitch($("app"), "gl-shake", 260)], // весь экран дёрнуло
+];
+const GLITCH_TOTAL = GLITCHES.reduce((a, [w]) => a + w, 0);
+function glitchLoop() {
+  setTimeout(() => {
+    if (!document.hidden) {
+      let r = Math.random() * GLITCH_TOTAL;
+      const [, fn] = GLITCHES.find(([w]) => (r -= w) < 0);
+      fn();
+    }
+    glitchLoop();
+  }, rnd(1000, 2500));
+}
+
+
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 const state = {
@@ -118,6 +213,12 @@ const VIEWS = ["now", "mood", "log", "pl", "term"];
 function showView(name) {
   if (!VIEWS.includes(name)) name = "now";
   for (const v of VIEWS) $(`v-${v}`).hidden = v !== name;
+  const path = $(`v-${name}`).querySelector(".path");
+  if (path) {
+    const text = path.dataset.text ?? path.textContent; // исходный текст, даже если прошлая расшифровка не дошла
+    delete path.dataset.text;
+    decode(path, text, 400);
+  }
   document.querySelectorAll(".tabs button").forEach((b) => {
     const on = b.dataset.view === name;
     b.classList.toggle("on", on);
@@ -142,14 +243,18 @@ function renderBar() {
 }
 
 const STATUS_RU = { playing: "в эфире", paused: "пауза", offline: "вне зоны связи" };
+const VIA_RU = { phone: "с телефона", tablet: "с планшета", computer: "с компа", web: "из браузера",
+  speaker: "с колонки", tv: "с телевизора", car: "из машины", watch: "с часов" };
 function renderNow(n, event) {
   state.now = n;
   state.receivedAt = performance.now();
   const t = n.track;
-  $("np-title").textContent = t ? t.title : "радиотишина";
-  $("np-artist").textContent = t ? t.artists.join(", ") : "angel сейчас ничего не слушает";
+  decode($("np-title"), t ? t.title : "радиотишина");
+  decode($("np-artist"), t ? t.artists.join(", ") : "angel сейчас ничего не слушает", 900);
   $("np-genre").textContent = t?.genre ?? "";
+  $("np-via").textContent = VIA_RU[n.via] ?? "";
   $("np-status").textContent = STATUS_RU[n.status] + (n.source === "demo" ? " · demo" : "");
+  document.documentElement.dataset.status = n.status;
   const cover = $("cover");
   if (t?.cover) cover.src = t.cover; else cover.removeAttribute("src");
   const open = $("np-open");
@@ -245,8 +350,8 @@ async function loadMood() {
   try {
     const m = await api(`/api/mood?range=${state.range}`);
     drawScope(m);
-    $("mood-label").textContent = m.label.toLowerCase();
-    $("mood-ru").textContent = m.label_ru;
+    decode($("mood-label"), m.label.toLowerCase());
+    decode($("mood-ru"), m.label_ru, 900);
     $("hours").textContent =
       m.hourly_energy.map((e) => (e == null ? "·" : BLOCKS[Math.round(e * 8)])).join("") + "\n00    06    12    18   23";
     $("reasons").replaceChildren(...m.reasons.map((r) => el("li", { textContent: r })));
@@ -308,10 +413,12 @@ async function loadWave() {
 
 // ---------- CLI ----------
 const COMMANDS = {
-  help: () => "now · mood [24h|7d|30d] · history · playlist · sync · wave · open now|mood|log|pl · clear",
+  help: () => "now · mood [24h|7d|30d] · history · playlist · sync · wave · open now|mood|log|pl · clear\n"
+    + "msg <текст> — анонимное сообщение angel (без имени и адреса)",
   now: () => {
     const t = state.now?.track;
-    return t ? `${STATUS_RU[state.now.status]}: ${t.artists.join(", ")} — ${t.title}\n${t.url}` : "сейчас ничего не играет";
+    const via = VIA_RU[state.now.via] ? ` (${VIA_RU[state.now.via]})` : "";
+    return t ? `${STATUS_RU[state.now.status]}${via}: ${t.artists.join(", ")} — ${t.title}\n${t.url}` : "сейчас ничего не играет";
   },
   mood: async (arg) => {
     if (arg && ["24h", "7d", "30d"].includes(arg)) setRange(arg);
@@ -327,14 +434,77 @@ const COMMANDS = {
   },
   open: (arg) => { showView(arg); return `открыт модуль ${arg}`; },
   clear: () => "",
+  msg: (text, out) => sendMessage(text, out),
 };
+
+// ---------- msg: анонимная передача ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, reduced ? 0 : ms));
+const MSG_ERR = {
+  413: "слишком длинно: до 500 символов",
+  415: "передача сорвалась",
+  422: "пустое сообщение",
+  429: "канал перегрет. попробуй минут через десять",
+  507: "ящик переполнен. попробуй завтра",
+};
+let sending = false;
+async function sendMessage(text, out) {
+  text = (text || "").trim();
+  if (!text) return "использование: msg <текст>";
+  if (text.length > 500) return "> слишком длинно: до 500 символов";
+  if (sending) return "> канал занят: предыдущая передача ещё идёт";
+  sending = true;
+  // запрос уходит сразу, анимация идёт параллельно и ждёт ответа в конце
+  const req = fetch("/api/msg", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  }).then((r) => r.status, () => 0);
+  const lines = [];
+  const show = (...extra) => { out.textContent = [...lines, ...extra].join("\n"); };
+  try {
+    // 1. текст на глазах превращается в шифр
+    const chars = [...text];
+    for (let k = 0; k <= chars.length; k += Math.max(1, Math.ceil(chars.length / 18))) {
+      const cipher = chars.map((c, i) => (i < k && c !== " " ? noise() : c)).join("");
+      show(`> пакет: ${cipher}`);
+      await sleep(35);
+    }
+    lines.push(`> пакет: ${chars.map((c) => (c === " " ? " " : noise())).join("")}`);
+    // 2. шифрование
+    for (let p = 0; p <= 10; p++) {
+      show(`> шифрование ▕${"█".repeat(p)}${"░".repeat(10 - p)}▏ ${p * 10}%`);
+      await sleep(70);
+    }
+    lines.push("> шифрование ▕██████████▏ ok");
+    // 3. передача: точки бегут, пока не придёт ответ (но не меньше ~0.7 с)
+    let status = null;
+    req.then((st) => (status = st));
+    for (let dots = 0; (status === null || dots < 6) && !reduced; dots++) {
+      show(`> передача на станцию angel ${"▸".repeat(dots % 4)}`);
+      await sleep(120); // настоящая пауза на каждом шаге: цикл не крутится вхолостую
+    }
+    status = await req;
+    lines.push("> передача на станцию angel ▸▸▸");
+    if (status === 204) {
+      lines.push("> доставлено. отправитель не записан.");
+    } else {
+      lines.push(`> ${MSG_ERR[status] ?? "связь сорвалась. сообщение не дошло"}`);
+    }
+    show();
+  } finally {
+    sending = false;
+  }
+}
 async function runCommand(line) {
   const [cmd, arg] = line.trim().split(/\s+/);
+  const rest = line.trim().slice(cmd?.length ?? 0).trim(); // всё после команды (для msg)
   const out = $("cli-out");
   if (!cmd) return;
   const fn = COMMANDS[cmd.toLowerCase()];
   try {
-    out.textContent = fn ? await fn(arg) : `${cmd}: команда не найдена. Список команд: help`;
+    if (!fn) { out.textContent = `${cmd}: команда не найдена. Список команд: help`; return; }
+    const res = await fn(cmd.toLowerCase() === "msg" ? rest : arg, out);
+    if (res !== undefined) out.textContent = res; // undefined: команда сама нарисовала вывод
   } catch (e) {
     out.textContent = `ошибка: ${e.message}`;
   }
@@ -349,6 +519,7 @@ function setRange(r) {
 async function main() {
   sky();
   await boot();
+  if (!reduced) glitchLoop();
   document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
   addEventListener("hashchange", () => showView(location.hash.slice(1)));
   showView(location.hash.slice(1));

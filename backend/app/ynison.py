@@ -28,6 +28,58 @@ def _int(x, default: int = 0) -> int:
         return default
 
 
+# Тип устройства Ynison -> обобщённый класс для сайта. Название устройства наружу не отдаём:
+# в нём бывает имя владельца («iPhone Саши»).
+_DEVICE_KINDS = (
+    ("IPAD", "tablet"),
+    ("TABLET", "tablet"),
+    ("IOS", "phone"),
+    ("IPHONE", "phone"),
+    ("ANDROID_TV", "tv"),
+    ("TV", "tv"),
+    ("ANDROID", "phone"),
+    ("SPEAKER", "speaker"),
+    ("STATION", "speaker"),
+    ("CAR", "car"),
+    ("WATCH", "watch"),
+    ("MAC", "computer"),
+    ("WINDOWS", "computer"),
+    ("LINUX", "computer"),
+    ("DESKTOP", "computer"),
+    ("WEB", "web"),
+)
+
+
+def device_kind(device_type) -> str | None:
+    t = str(device_type or "").upper()
+    return next((kind for key, kind in _DEVICE_KINDS if key in t), None)
+
+
+def playing_device(msg: dict) -> str | None:
+    """С какого устройства слушают: класс устройства или None, если понять нельзя.
+
+    Порядок: активное устройство -> кто последним менял статус / очередь -> единственное
+    подключённое устройство. iOS не объявляет себя активным, поэтому нужны запасные шаги.
+    """
+    listed = [d for d in msg.get("devices") or [] if isinstance(d, dict)]
+    devices = {(d.get("info") or {}).get("device_id"): d for d in listed}
+    devices.pop(None, None)
+    ps = msg.get("player_state") or {}
+    candidates = [
+        msg.get("active_device_id_optional"),
+        ((ps.get("status") or {}).get("version") or {}).get("device_id"),
+        ((ps.get("player_queue") or {}).get("version") or {}).get("device_id"),
+    ]
+    found = next((devices[c] for c in candidates if c and c in devices), None)
+    if found is None:
+        online = [d for d in listed if not d.get("is_offline")]
+        if len(listed) == 1:
+            found = listed[0]
+        elif len(online) == 1:
+            found = online[0]
+    return device_kind((found.get("info") or {}).get("type")) if found else None
+
+
 def parse_state(msg: dict) -> PlayerState | None:
     """Ответ PutYnisonState -> PlayerState. None, если в сообщении нет состояния плеера."""
     ps = msg.get("player_state")
@@ -44,7 +96,7 @@ def parse_state(msg: dict) -> PlayerState | None:
         duration_ms=_int(status.get("duration_ms")),
         paused=bool(status.get("paused", True)),
         active=bool(active_device),
-        extra={"source": "ynison"},
+        extra={"source": "ynison", "via": playing_device(msg)},
     )
     if 0 <= idx < len(items):
         item = items[idx]

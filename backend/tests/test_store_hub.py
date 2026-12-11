@@ -113,3 +113,20 @@ def test_slow_subscriber_gets_close_marker():
         hub._broadcast("progress")
     assert hub.subscriber_count == 0
     assert q.qsize() == 1 and q.get_nowait() is Hub.CLOSE
+
+
+def test_old_db_gets_feature_columns(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE plays (id INTEGER PRIMARY KEY, track_id TEXT NOT NULL, title TEXT NOT NULL,"
+               " artists TEXT NOT NULL, album_id TEXT, genre TEXT, cover TEXT, duration_ms INTEGER NOT NULL DEFAULT 0,"
+               " started_at REAL NOT NULL, listened_ms INTEGER NOT NULL DEFAULT 0, skipped INTEGER,"
+               " liked INTEGER NOT NULL DEFAULT 0)")
+    db.execute("INSERT INTO plays (track_id,title,artists,started_at) VALUES ('7','S','A',100)")
+    db.commit(); db.close()
+    s = Store(str(path))
+    assert s.missing_features(0) == ["7"]
+    s.set_features("7", -8.0, "#222222", None)
+    assert s.missing_features(0) == [] and s.history()[0]["loudness"] == -8.0

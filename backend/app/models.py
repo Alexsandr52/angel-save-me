@@ -11,6 +11,10 @@ class Track:
     genre: str | None = None
     duration_ms: int = 0
     cover: str | None = None
+    # признаки для настроения (из API Яндекса): громкость r128, LUFS; цвета обложки, #rrggbb
+    loudness: float | None = None
+    color_avg: str | None = None
+    color_accent: str | None = None
 
     @property
     def url(self) -> str:

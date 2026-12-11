@@ -39,9 +39,13 @@ DEMO=1 DB_PATH=./angel.db .venv/bin/uvicorn app.main:app --reload
 cd backend && .venv/bin/pytest
 ```
 
-## API (всё только на чтение)
+## API
 `/api/now`, `/api/stream` (SSE: track/status/progress), `/api/history`, `/api/mood?range=24h|7d|30d`,
 `/api/playlist`, `/api/wave`, `/api/health`.
+
+Запись только одна: `POST /api/msg`, анонимное сообщение (команда `msg` в терминале). Хранятся текст и дата,
+без IP; лимиты `MSG_PER_IP`/`MSG_WINDOW_S`/`MSG_PER_DAY`/`MSG_STORE_MAX`. Прочитать на сервере:
+`docker compose exec backend python -m app.inbox` (`--clear` удаляет прочитанное).
 
 ## Публичный доступ (ссылка в био Telegram)
 - Страница открывается во встроенном браузере Telegram; при возврате из фона поток SSE переподключается сам.

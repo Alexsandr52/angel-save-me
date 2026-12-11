@@ -88,6 +88,7 @@ class Hub:
             "progress_ms": self.progress_now() if visible else 0,
             "duration_ms": self._duration() if visible else 0,
             "source": self.state.extra.get("source"),
+            "via": self.state.extra.get("via") if visible else None,  # с чего слушают: phone / computer / …
             "approx": bool(self.state.extra.get("approx")) or (visible and self._inferred()),
             "server_time": self._clock(),
         }

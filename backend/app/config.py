@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     sse_max_per_ip: int = 10  # мобильный NAT: много людей за одним адресом
     # время в публичном журнале округляется вниз до этого шага (приватность)
     history_time_step_s: int = 900
+    # анонимные сообщения (команда msg): лимиты против спама
+    msg_per_ip: int = 3
+    msg_window_s: int = 600
+    msg_per_day: int = 200
+    msg_store_max: int = 5000
 
 
 settings = Settings()

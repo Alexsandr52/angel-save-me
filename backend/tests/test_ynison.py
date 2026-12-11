@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from app.ynison import _initial_message, parse_state
+from app.ynison import _initial_message, device_kind, parse_state, playing_device
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -46,3 +46,30 @@ def test_parse_real_paused_message():
     assert s.track_id == "119519958" and s.album_id == "28326384"
     assert s.paused is True and s.active is False
     assert s.duration_ms == 140800
+
+
+def test_device_from_active_id():
+    assert parse_state(load("ynison_playing.json")).extra["via"] == "phone"  # ANDROID
+
+
+def test_device_ios_without_active_falls_back_to_only_device():
+    # реальное поведение iPhone: offline, нет active_device_id, но устройство в списке одно
+    assert parse_state(load("ynison_real_paused.json")).extra["via"] == "phone"
+
+
+def test_device_picks_status_author_among_many():
+    msg = load("ynison_real_paused.json")
+    msg["devices"] = [
+        {"info": {"device_id": "a", "type": "IOS"}, "is_offline": True},
+        {"info": {"device_id": "b", "type": "MACOS"}, "is_offline": True},
+    ]
+    msg["player_state"]["status"]["version"] = {"device_id": "b"}
+    assert playing_device(msg) == "computer"
+    del msg["player_state"]["status"]["version"]
+    assert playing_device(msg) is None  # двое офлайн и автора нет — не гадаем
+
+
+def test_device_kind_mapping_and_no_titles_leak():
+    assert device_kind("IPAD") == "tablet" and device_kind("ANDROID_TV") == "tv"
+    assert device_kind("SMART_SPEAKER") == "speaker" and device_kind("WEB") == "web"
+    assert device_kind("SOMETHING_NEW") is None and device_kind(None) is None
