@@ -39,6 +39,9 @@ class RateLimit:
     def __init__(self, limit: int, window: float, clock=time.monotonic):
         self.limit, self.window, self._clock = limit, window, clock
         self._hits: dict[str, deque] = defaultdict(deque)
+        self._next_sweep = 0.0
+
+    MAX_KEYS = 10_000
 
     def allow(self, key: str) -> bool:
         now = self._clock()
@@ -48,8 +51,11 @@ class RateLimit:
         if len(q) >= self.limit:
             return False
         q.append(now)
-        if len(self._hits) > 10_000:  # не копим ключи бесконечно: выкидываем пустые
-            for k in [k for k, v in self._hits.items() if not v]:
+        # не копим ключи бесконечно: раз в окно выкидываем те, у кого последнее сообщение старше окна
+        # (их очередь сама не пустеет: чистится только при новом запросе с того же ключа)
+        if len(self._hits) > self.MAX_KEYS and now >= self._next_sweep:
+            self._next_sweep = now + self.window
+            for k in [k for k, v in self._hits.items() if not v or now - v[-1] > self.window]:
                 del self._hits[k]
         return True
 

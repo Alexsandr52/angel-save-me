@@ -66,3 +66,14 @@ def test_inbox_cli(tmp_path, monkeypatch, capsys):
     assert "[2026-12-08] hi[2J" in out and "\x1b" not in out
     assert Store(settings.db_path).messages() == []
 
+
+
+def test_rate_limit_drops_stale_keys():
+    t = [0.0]
+    rl = inbox.RateLimit(3, 600, clock=lambda: t[0])
+    rl.MAX_KEYS = 5
+    for i in range(10):
+        rl.allow(f"ip{i}")
+    t[0] = 700.0  # все прежние ключи старше окна
+    assert rl.allow("fresh")
+    assert set(rl._hits) == {"fresh"}
