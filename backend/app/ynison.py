@@ -187,7 +187,14 @@ class YnisonClient:
         proto["Ynison-Session-Id"] = str(redirect.get("session_id", ""))
 
         url = f"wss://{host}{STATE_PATH}"
-        async with http.ws_connect(url, headers=self._headers(proto), heartbeat=30) as ws:
+        try:
+            ws_cm = await http.ws_connect(url, headers=self._headers(proto), heartbeat=30)
+        except (aiohttp.ClientConnectionError, asyncio.TimeoutError, OSError):
+            # редиректор закрепляет узел за device_id: если узел недоступен (бывает с зарубежного сервера),
+            # без новой личины мы будем стучаться в него вечно
+            self._device_id = secrets.token_hex(8)
+            raise
+        async with ws_cm as ws:
             await ws.send_str(json.dumps(_initial_message(self._device_id)))
             self.connected = True
             log.info("ynison connected")
@@ -212,7 +219,8 @@ class YnisonClient:
         import aiohttp  # ленивый импорт: parse_state() тестируется без зависимостей
 
         backoff = 2.0
-        async with aiohttp.ClientSession() as http:
+        # долгий connect к недоступному узлу держал сессию ~30 с: 10 с хватает с запасом
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(sock_connect=10)) as http:
             while True:
                 started = time.time()
                 try:

@@ -73,3 +73,43 @@ def test_device_kind_mapping_and_no_titles_leak():
     assert device_kind("IPAD") == "tablet" and device_kind("ANDROID_TV") == "tv"
     assert device_kind("SMART_SPEAKER") == "speaker" and device_kind("WEB") == "web"
     assert device_kind("SOMETHING_NEW") is None and device_kind(None) is None
+
+
+def test_unreachable_node_rotates_device_id():
+    """Редиректор закрепляет узел за device_id: при недоступном узле нужна новая личина."""
+    import asyncio
+    import json
+
+    import aiohttp
+    import pytest
+
+    from app.ynison import YnisonClient
+
+    class Redirect:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def receive(self, timeout=None):
+            class M:
+                data = json.dumps({"host": "dead.ynison.example", "redirect_ticket": "t", "session_id": 1})
+
+            return M()
+
+    class Http:
+        def ws_connect(self, url, **kw):
+            if "redirector" in url:
+                return Redirect()
+
+            async def fail():
+                raise aiohttp.ClientConnectionError("unreachable")
+
+            return fail()
+
+    c = YnisonClient("tok", None, None)
+    before = c._device_id
+    with pytest.raises(aiohttp.ClientConnectionError):
+        asyncio.run(c._session_once(Http()))
+    assert c._device_id != before
