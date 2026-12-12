@@ -154,3 +154,15 @@ def test_disabled_without_key_uses_own_lines(tmp_path):
     lore = Lore(Store(":memory:"), write_lore(tmp_path), fetch=api)
     out = asyncio.run(lore.lines(TRACK))
     assert not api.bodies and out["logo"] == ["ангел_не_спит"]
+
+
+def test_underscores_only_in_logo():
+    raw = json.dumps({"logo": ["ангел_не_спит"], "title": ["музыка_уносит_в_мир_покоя"],
+                      "warning": ["риск__тоски_снижен"], "intercept": []})
+    out = validate(raw)
+    assert out["logo"] == ["ангел_не_спит"]
+    assert out["title"] == ["музыка уносит в мир покоя"] and out["warning"] == ["риск тоски снижен"]
+
+
+def test_long_logo_phrase_fits_limit():
+    assert len("сигнал_бедствия_принят_вчера") <= LIMITS["logo"]  # 28 символов, как у владельца

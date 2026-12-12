@@ -29,7 +29,8 @@ log = logging.getLogger(__name__)
 API = "https://ai.api.cloud.yandex.net/foundationModels/v1/completion"
 KINDS = ("logo", "title", "warning", "intercept")
 # лимиты длины под место в интерфейсе: логотип в шапке, строка названия, плашка, строка экрана взлома
-LIMITS = {"logo": 18, "title": 42, "warning": 64, "intercept": 48}
+# (логотип на время фразы ужимает шрифт под ширину шапки, поэтому влезают и длинные — до 32)
+LIMITS = {"logo": 32, "title": 42, "warning": 64, "intercept": 48}
 PER_KIND = 3
 MISS_TTL_S = 86400.0  # модель отказала или ответила мусором: сутки не пробуем этот трек снова
 RETRY_S = 600.0  # сеть или HTTP-ошибка: не долбим API, пробуем не чаще раза в 10 минут
@@ -56,6 +57,7 @@ RULES = f"""Ты — голос, который иногда прорывает�
 - warning: до {PER_KIND} фраз до {LIMITS["warning"]} символов — системное предупреждение станции
   о состоянии angel, сухо и тревожно, как сообщение терминала;
 - intercept: до {PER_KIND} фраз до {LIMITS["intercept"]} символов — обрывок перехваченного сигнала;
+- подчёркивания только в logo; title, warning и intercept — обычный текст со словами через пробел;
 - ответ строго JSON вида {{"logo": [...], "title": [...], "warning": [...], "intercept": [...]}},
   без пояснений."""
 
@@ -123,6 +125,8 @@ def validate(raw: str) -> dict[str, list[str]] | None:
         seen: list[str] = []
         for item in items if isinstance(items, list) else []:
             phrase = clean(str(item)).strip(" \"'«»")
+            if kind != "logo":  # модель тянет стиль логотипа в остальные фразы
+                phrase = " ".join(phrase.replace("_", " ").split())
             if 2 <= len(phrase) <= LIMITS[kind] and phrase not in seen:
                 seen.append(phrase)
         out[kind] = seen[:PER_KIND]

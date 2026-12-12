@@ -59,6 +59,9 @@ html { background: var(--void); }
 .logo { display: inline-grid; justify-items: start; gap: 3px; text-decoration: none; }
 .halo { width: 66px; height: 18px; margin-left: 3.2ch; fill: var(--sig); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--sig) 60%, transparent)); }
 .logo-text { font-size: 1.15rem; letter-spacing: .02em; white-space: nowrap; }
+/* фраза лора в логотипе: шрифт не крупнее обычного и не шире шапки (.62em — ширина символа с запасом) */
+.top { container-type: inline-size; }
+.top.lore-logo .logo-text { font-size: min(1.15rem, calc(100cqw / var(--len, 16) / .62)); }
 .cursor { display: inline-block; width: .6em; height: 1em; margin-left: 2px; vertical-align: -.12em; background: var(--act); animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
@@ -257,6 +260,8 @@ html { background: var(--void); }
   .top { padding: .5rem 1rem; }
   .halo { width: 56px; height: 15px; }
   .logo-text { font-size: 1rem; }
+  .top.lore-logo .logo-text { font-size: min(1rem, calc(100cqw / var(--len, 16) / .62)); }
+  .top.lore-logo .hud { visibility: hidden; }
   .view { padding: .6rem 1rem .8rem; }
   .view-now { gap: .55rem; }
   .cover-wrap { width: min(100%, 36dvh, 330px); }

@@ -589,7 +589,7 @@ function onRadioError() {
     radio.cand++;
     return play(my, radio.player, radio.pending);
   }
-  giveUp(my, radio.pending, "this track can't play here, radio resumes on the next one");
+  giveUp(my, radio.pending, "this track can't play here (change VPN bro), radio resumes on the next one");
 }
 
 function radioStop() {
@@ -876,12 +876,17 @@ function loreColor(on) {
 
 const LORE_SHOW = {
   async logo(text) {
-    const node = $("logo-name");
+    const node = $("logo-name"), top = document.querySelector(".top");
+    // длинная фраза: шрифт ужимается под ширину шапки (--len: «> » + фраза + курсор),
+    // на телефоне панель связи справа на это время прячется
+    top.style.setProperty("--len", String(text.length + 3));
+    top.classList.add("lore-logo");
     if (!reduced) glitch(document.querySelector(".logo"), "gl-split", 300);
     decode(node, text, 500);
     await pause(rnd(4000, 6000));
     decode(node, "angel_save_me", 500);
     await pause(600);
+    top.classList.remove("lore-logo");
   },
   async title(text) {
     const node = $("np-title");
