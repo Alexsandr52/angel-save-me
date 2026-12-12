@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>палитры — angel save me</title>
+<title>palettes — angel save me</title>
 <style>
   body { margin: 0; background: #151515; color: #ddd; font: 15px/1.4 ui-monospace, monospace; }
   .wrap { display: flex; gap: 24px; padding: 24px; overflow-x: auto; }
@@ -18,16 +18,16 @@
 <div class="wrap" id="wrap"></div>
 <script>
 const T = [
-  ["redshift", "redshift", "кровь + инфракрасный, космос"],
-  ["blood", "кровь", "чёрный, белый и один красный"],
-  ["bone", "кость", "тёплый чёрный, цвет кости, алый"],
-  ["ice", "лёд", "холодный серо-голубой, красный акцент"],
-  ["infrared", "инфракрасный", "красный с оранжевым"],
-  ["ctos", "текущая", "циан и маджента"],
+  ["redshift", "redshift", "blood + infrared, space"],
+  ["blood", "blood", "black, white and a single red"],
+  ["bone", "bone", "warm black, bone, scarlet"],
+  ["ice", "ice", "cold grey-blue, red accent"],
+  ["infrared", "infrared", "red with orange"],
+  ["ctos", "current", "cyan and magenta"],
 ];
 for (const [id, name, desc] of T) {
   const f = document.createElement("figure");
-  f.innerHTML = `<figcaption><b>${name}</b> — ${desc} · <a href="/?theme=${id}">выбрать</a></figcaption>
+  f.innerHTML = `<figcaption><b>${name}</b> — ${desc} · <a href="/?theme=${id}">select</a></figcaption>
     <iframe src="/?noboot&preview&theme=${id}"></iframe>`;
   document.getElementById("wrap").append(f);
 }

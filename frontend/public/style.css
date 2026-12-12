@@ -236,7 +236,7 @@ span.hang { display: inline-block; } /* у строчных элементов t
 .cover-wrap.gl-lost img { visibility: hidden; }
 .cover-wrap.gl-lost .no-cover { visibility: hidden; }
 .cover-wrap.gl-lost::after {
-  content: "сигнал потерян"; position: absolute; inset: 6px; display: grid; place-items: center;
+  content: "signal lost"; position: absolute; inset: 6px; display: grid; place-items: center;
   color: var(--act); font-size: .85rem; letter-spacing: .2em;
   background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--ink) 9%, transparent) 0 2px, transparent 2px 5px);
   animation: static-roll .18s steps(3) infinite;

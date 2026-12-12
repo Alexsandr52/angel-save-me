@@ -180,10 +180,10 @@ async function api(path) {
 
 // ---------- загрузка ----------
 const BOOT = [
-  ["> запрос стыковки: станция angel", 280],
-  ["> шлюз: давление в норме", 300],
-  ["> захват потока yandex.music", 360],
-  ["> красное смещение: компенсировано", 300],
+  ["> docking request: station angel", 280],
+  ["> airlock: pressure nominal", 300],
+  ["> locking onto yandex.music stream", 360],
+  ["> redshift: compensated", 300],
 ];
 async function boot() {
   const box = $("boot");
@@ -202,7 +202,7 @@ async function boot() {
     await wait(ms);
     row.append(el("span", { className: "ok", textContent: "  ok" }));
   }
-  box.append(el("div", { className: "granted", textContent: "стыковка завершена" }));
+  box.append(el("div", { className: "granted", textContent: "docking complete" }));
   await wait(500);
   box.remove();
   $("app").hidden = false;
@@ -239,21 +239,21 @@ function renderBar() {
   $("np-fill").style.width = dur ? `${(p / dur) * 100}%` : "0";
   $("np-pos").textContent = fmt(p);
   $("np-dur").textContent = fmt(dur);
-  $("np-approx").textContent = live && n.approx ? "≈ оценка" : "";
+  $("np-approx").textContent = live && n.approx ? "≈ estimate" : "";
 }
 
-const STATUS_RU = { playing: "в эфире", paused: "пауза", offline: "вне зоны связи" };
-const VIA_RU = { phone: "с телефона", tablet: "с планшета", computer: "с компа", web: "из браузера",
-  speaker: "с колонки", tv: "с телевизора", car: "из машины", watch: "с часов" };
+const STATUS = { playing: "on air", paused: "paused", offline: "out of range" };
+const VIA = { phone: "from phone", tablet: "from tablet", computer: "from computer", web: "from browser",
+  speaker: "from speaker", tv: "from TV", car: "from car", watch: "from watch" };
 function renderNow(n, event) {
   state.now = n;
   state.receivedAt = performance.now();
   const t = n.track;
-  decode($("np-title"), t ? t.title : "радиотишина");
-  decode($("np-artist"), t ? t.artists.join(", ") : "angel сейчас ничего не слушает", 900);
+  decode($("np-title"), t ? t.title : "radio silence");
+  decode($("np-artist"), t ? t.artists.join(", ") : "angel is not listening to anything right now", 900);
   $("np-genre").textContent = t?.genre ?? "";
-  $("np-via").textContent = VIA_RU[n.via] ?? "";
-  $("np-status").textContent = STATUS_RU[n.status] + (n.source === "demo" ? " · demo" : "");
+  $("np-via").textContent = VIA[n.via] ?? "";
+  $("np-status").textContent = STATUS[n.status] + (n.source === "demo" ? " · demo" : "");
   document.documentElement.dataset.status = n.status;
   const cover = $("cover");
   if (t?.cover) cover.src = t.cover; else cover.removeAttribute("src");
@@ -278,16 +278,16 @@ function renderNow(n, event) {
 function pushSync(t) {
   const feed = $("sync-feed");
   const a = el("a", { href: t.url, target: "_blank", rel: "noopener", textContent: `${t.artists.join(", ")} — ${t.title}` });
-  feed.prepend(el("div", {}, el("span", { className: "dim", textContent: `[${clock(Date.now() / 1000)}] входящая передача: ` }), a));
+  feed.prepend(el("div", {}, el("span", { className: "dim", textContent: `[${clock(Date.now() / 1000)}] incoming transmission: ` }), a));
   while (feed.children.length > 5) feed.lastChild.remove();
 }
 function toggleSync(on = !state.sync) {
   state.sync = on;
   $("sync-btn").setAttribute("aria-pressed", String(on));
-  $("sync-label").textContent = on ? "синхрон: вкл" : "синхрон";
+  $("sync-label").textContent = on ? "sync: on" : "sync";
   $("sync-box").hidden = !on;
   if (on && state.now?.track) pushSync(state.now.track);
-  return on ? "синхрон включён" : "синхрон выключен";
+  return on ? "sync enabled" : "sync disabled";
 }
 
 // ---------- SSE ----------
@@ -297,11 +297,11 @@ function connect() {
   clearTimeout(retryTimer);
   if (es) es.close();
   es = new EventSource("/api/stream");
-  es.onopen = () => { retryDelay = 5000; setConn("live", "связь установлена"); };
+  es.onopen = () => { retryDelay = 5000; setConn("live", "link established"); };
   es.onerror = () => {
-    if (es.readyState !== EventSource.CLOSED) return setConn("err", "потеря связи, повтор…");
+    if (es.readyState !== EventSource.CLOSED) return setConn("err", "link lost, retrying…");
     // сервер ответил не 200 (лимит 429/503, деплой 502): EventSource сам не повторит — повторяем мы
-    setConn("err", "станция занята, повтор…");
+    setConn("err", "station busy, retrying…");
     clearTimeout(retryTimer);
     retryTimer = setTimeout(connect, retryDelay + Math.random() * 2000);
     retryDelay = Math.min(retryDelay * 2, 60_000);
@@ -317,7 +317,7 @@ function resume() {
   // "track": если в фоне сменился трек, обновятся журнал и лента синхрона (renderNow сверяет id)
   api("/api/now")
     .then((n) => { if (!state.now || n.server_time >= state.now.server_time) renderNow(n, "track"); }) // не затираем более свежее из SSE
-    .catch((e) => { console.warn("resume /api/now", e); setConn("err", "нет связи со станцией"); });
+    .catch((e) => { console.warn("resume /api/now", e); setConn("err", "no link to station"); });
   if (!es || es.readyState === EventSource.CLOSED) connect();
 }
 
@@ -351,14 +351,14 @@ async function loadMood() {
     const m = await api(`/api/mood?range=${state.range}`);
     drawScope(m);
     decode($("mood-label"), m.label.toLowerCase());
-    decode($("mood-ru"), m.label_ru, 900);
+    decode($("mood-hint"), m.label_hint, 900);
     $("hours").textContent =
       m.hourly_energy.map((e) => (e == null ? "·" : BLOCKS[Math.round(e * 8)])).join("") + "\n00    06    12    18   23";
     $("reasons").replaceChildren(...m.reasons.map((r) => el("li", { textContent: r })));
     return m;
   } catch (e) {
-    $("mood-label").textContent = "нет данных";
-    $("reasons").replaceChildren(el("li", { textContent: `анализ недоступен: ${e.message}` }));
+    $("mood-label").textContent = "no data";
+    $("reasons").replaceChildren(el("li", { textContent: `analysis unavailable: ${e.message}` }));
   }
 }
 
@@ -378,10 +378,10 @@ async function loadHistory() {
           tag);
       }),
     );
-    if (!rows.length) $("log").append(el("li", { className: "dim", textContent: "журнал пуст: записи появятся с первого трека" }));
+    if (!rows.length) $("log").append(el("li", { className: "dim", textContent: "log is empty: entries appear from the first track" }));
     return rows;
   } catch (e) {
-    $("log").replaceChildren(el("li", { className: "dim", textContent: `лог недоступен: ${e.message}` }));
+    $("log").replaceChildren(el("li", { className: "dim", textContent: `log unavailable: ${e.message}` }));
   }
 }
 
@@ -392,10 +392,10 @@ async function loadPlaylist() {
     const head = el("div", { className: "pl-head" });
     head.append(el("div", {},
       el("h3", { textContent: p.title }),
-      el("div", { className: "dim", textContent: `${p.count} треков, ${Math.round((p.duration_ms || 0) / 60000)} мин` })));
+      el("div", { className: "dim", textContent: `${p.count} tracks, ${Math.round((p.duration_ms || 0) / 60000)} min` })));
     const list = el("ol", {}, ...p.tracks.slice(0, 50).map((t) => el("li", { textContent: `${t.artists.join(", ")} — ${t.title}` })));
     const go = el("a", { className: "btn", href: p.url, target: "_blank", rel: "noopener" },
-      el("span", { className: "glyph", ariaHidden: "true", textContent: "▶" }), "открыть плейлист");
+      el("span", { className: "glyph", ariaHidden: "true", textContent: "▶" }), "open playlist");
     $("pl").replaceChildren(head, list, go);
     return p;
   } catch {
@@ -414,25 +414,25 @@ async function loadWave() {
 // ---------- CLI ----------
 const COMMANDS = {
   help: () => "now · mood [24h|7d|30d] · history · playlist · sync · wave · open now|mood|log|pl · clear\n"
-    + "msg <текст> — анонимное сообщение angel (без имени и адреса)",
+    + "msg <text> — anonymous message to angel (no name or address kept)",
   now: () => {
     const t = state.now?.track;
-    const via = VIA_RU[state.now.via] ? ` (${VIA_RU[state.now.via]})` : "";
-    return t ? `${STATUS_RU[state.now.status]}${via}: ${t.artists.join(", ")} — ${t.title}\n${t.url}` : "сейчас ничего не играет";
+    const via = VIA[state.now.via] ? ` (${VIA[state.now.via]})` : "";
+    return t ? `${STATUS[state.now.status]}${via}: ${t.artists.join(", ")} — ${t.title}\n${t.url}` : "nothing is playing right now";
   },
   mood: async (arg) => {
     if (arg && ["24h", "7d", "30d"].includes(arg)) setRange(arg);
     const m = await loadMood();
-    return m ? `${m.label.toLowerCase()} (${m.label_ru}), треков: ${m.plays}` : "нет данных";
+    return m ? `${m.label.toLowerCase()} (${m.label_hint}), tracks: ${m.plays}` : "no data";
   },
-  history: async () => { const r = await loadHistory(); return `записей: ${r?.length ?? 0} (модуль «журнал»)`; },
-  playlist: async () => { const p = await loadPlaylist(); return p ? `${p.title}\n${p.url}` : "плейлист не настроен"; },
+  history: async () => { const r = await loadHistory(); return `entries: ${r?.length ?? 0} (module "log")`; },
+  playlist: async () => { const p = await loadPlaylist(); return p ? `${p.title}\n${p.url}` : "playlist not configured"; },
   sync: () => toggleSync(),
   wave: async () => {
     const w = await api("/api/wave");
-    return [w.my_wave ? `моя волна: ${w.my_wave}` : "волна не подключена", w.track && `текущий трек: ${w.track}`, w.genre_url && `жанр ${w.genre}: ${w.genre_url}`].filter(Boolean).join("\n");
+    return [w.my_wave ? `my wave: ${w.my_wave}` : "wave not connected", w.track && `current track: ${w.track}`, w.genre_url && `genre ${w.genre}: ${w.genre_url}`].filter(Boolean).join("\n");
   },
-  open: (arg) => { showView(arg); return `открыт модуль ${arg}`; },
+  open: (arg) => { showView(arg); return `opened module ${arg}`; },
   clear: () => "",
   msg: (text, out) => sendMessage(text, out),
 };
@@ -440,18 +440,18 @@ const COMMANDS = {
 // ---------- msg: анонимная передача ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, reduced ? 0 : ms));
 const MSG_ERR = {
-  413: "слишком длинно: до 500 символов",
-  415: "передача сорвалась",
-  422: "пустое сообщение",
-  429: "канал перегрет. попробуй минут через десять",
-  507: "ящик переполнен. попробуй завтра",
+  413: "too long: 500 characters max",
+  415: "transmission failed",
+  422: "empty message",
+  429: "channel overheated. try again in about ten minutes",
+  507: "mailbox full. try again tomorrow",
 };
 let sending = false;
 async function sendMessage(text, out) {
   text = (text || "").trim();
-  if (!text) return "использование: msg <текст>";
-  if (text.length > 500) return "> слишком длинно: до 500 символов";
-  if (sending) return "> канал занят: предыдущая передача ещё идёт";
+  if (!text) return "usage: msg <text>";
+  if (text.length > 500) return "> too long: 500 characters max";
+  if (sending) return "> channel busy: previous transmission still in progress";
   sending = true;
   // запрос уходит сразу, анимация идёт параллельно и ждёт ответа в конце
   const req = fetch("/api/msg", {
@@ -466,29 +466,29 @@ async function sendMessage(text, out) {
     const chars = [...text];
     for (let k = 0; k <= chars.length; k += Math.max(1, Math.ceil(chars.length / 18))) {
       const cipher = chars.map((c, i) => (i < k && c !== " " ? noise() : c)).join("");
-      show(`> пакет: ${cipher}`);
+      show(`> packet: ${cipher}`);
       await sleep(35);
     }
-    lines.push(`> пакет: ${chars.map((c) => (c === " " ? " " : noise())).join("")}`);
+    lines.push(`> packet: ${chars.map((c) => (c === " " ? " " : noise())).join("")}`);
     // 2. шифрование
     for (let p = 0; p <= 10; p++) {
-      show(`> шифрование ▕${"█".repeat(p)}${"░".repeat(10 - p)}▏ ${p * 10}%`);
+      show(`> encrypting ▕${"█".repeat(p)}${"░".repeat(10 - p)}▏ ${p * 10}%`);
       await sleep(70);
     }
-    lines.push("> шифрование ▕██████████▏ ok");
+    lines.push("> encrypting ▕██████████▏ ok");
     // 3. передача: точки бегут, пока не придёт ответ (но не меньше ~0.7 с)
     let status = null;
     req.then((st) => (status = st));
     for (let dots = 0; (status === null || dots < 6) && !reduced; dots++) {
-      show(`> передача на станцию angel ${"▸".repeat(dots % 4)}`);
+      show(`> transmitting to station angel ${"▸".repeat(dots % 4)}`);
       await sleep(120); // настоящая пауза на каждом шаге: цикл не крутится вхолостую
     }
     status = await req;
-    lines.push("> передача на станцию angel ▸▸▸");
+    lines.push("> transmitting to station angel ▸▸▸");
     if (status === 204) {
-      lines.push("> доставлено. отправитель не записан.");
+      lines.push("> delivered. sender not recorded.");
     } else {
-      lines.push(`> ${MSG_ERR[status] ?? "связь сорвалась. сообщение не дошло"}`);
+      lines.push(`> ${MSG_ERR[status] ?? "link dropped. message not delivered"}`);
     }
     show();
   } finally {
@@ -502,11 +502,11 @@ async function runCommand(line) {
   if (!cmd) return;
   const fn = COMMANDS[cmd.toLowerCase()];
   try {
-    if (!fn) { out.textContent = `${cmd}: команда не найдена. Список команд: help`; return; }
+    if (!fn) { out.textContent = `${cmd}: command not found. List of commands: help`; return; }
     const res = await fn(cmd.toLowerCase() === "msg" ? rest : arg, out);
     if (res !== undefined) out.textContent = res; // undefined: команда сама нарисовала вывод
   } catch (e) {
-    out.textContent = `ошибка: ${e.message}`;
+    out.textContent = `error: ${e.message}`;
   }
 }
 

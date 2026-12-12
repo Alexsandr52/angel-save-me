@@ -56,12 +56,12 @@ GENRE_MAP: list[tuple[str, tuple[float, float]]] = [
 DEFAULT = (0.5, 0.5)
 
 LABELS = {
-    "RAGE": "злость, напор",
-    "MELANCHOLY": "тоска, ночь",
-    "EUPHORIA": "кайф, движ",
-    "CHILL": "спокойствие",
-    "FOCUS": "ровный фон, работа",
-    "NO_SIGNAL": "мало данных",
+    "RAGE": "anger, drive",
+    "MELANCHOLY": "longing, night",
+    "EUPHORIA": "bliss, rush",
+    "CHILL": "calm",
+    "FOCUS": "steady background, work",
+    "NO_SIGNAL": "not enough data",
 }
 
 
@@ -141,7 +141,7 @@ def analyze(plays: list[dict], now: float | None = None) -> dict:
     if not plays:
         return {
             "label": "NO_SIGNAL",
-            "label_ru": LABELS["NO_SIGNAL"],
+            "label_hint": LABELS["NO_SIGNAL"],
             "valence": 0.5,
             "energy": 0.5,
             "plays": 0,
@@ -149,7 +149,7 @@ def analyze(plays: list[dict], now: float | None = None) -> dict:
             "hourly_energy": [None] * 24,
             "skip_rate": 0.0,
             "night_share": 0.0,
-            "reasons": ["нет прослушиваний за период"],
+            "reasons": ["no plays in this period"],
         }
 
     wsum = v_acc = e_acc = 0.0
@@ -196,18 +196,18 @@ def analyze(plays: list[dict], now: float | None = None) -> dict:
     n = len(plays)
     top = genres.most_common(5)
     # короткие строки бортового журнала: без пояснений и внутренних чисел
-    reasons = [f"треков: {n}"]
+    reasons = [f"tracks: {n}"]
     if top:
-        reasons.append(f"жанр: {top[0][0]} {top[0][1] * 100 // n}%")
+        reasons.append(f"genre: {top[0][0]} {top[0][1] * 100 // n}%")
     if night:
-        reasons.append(f"ночью: {night * 100 // n}%")
+        reasons.append(f"at night: {night * 100 // n}%")
     if judged:
-        reasons.append(f"скипы: {round(skip_rate * 100)}%")
+        reasons.append(f"skips: {round(skip_rate * 100)}%")
     reasons.append(" / ".join(f"{LABELS[k].split(',')[0]} {c * 100 // n}%" for k, c in by_label.most_common(3)))
 
     return {
         "label": label,
-        "label_ru": LABELS[label],
+        "label_hint": LABELS[label],
         "valence": round(valence, 3),
         "energy": round(energy, 3),
         "plays": n,

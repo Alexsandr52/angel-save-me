@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>angel save me</title>
-<meta name="description" content="что я слушаю прямо сейчас — в реальном времени">
+<meta name="description" content="what I am listening to right now, in real time">
 <meta property="og:type" content="website">
 <meta property="og:title" content="angel save me">
-<meta property="og:description" content="что я слушаю прямо сейчас — в реальном времени">
+<meta property="og:description" content="what I am listening to right now, in real time">
 <meta property="og:url" content="https://{{env "PUBLIC_DOMAIN"}}/">
 <meta property="og:image" content="https://{{env "PUBLIC_DOMAIN"}}/og.png">
 <meta property="og:image:width" content="1200">
@@ -32,14 +32,14 @@
       <span class="logo-text"><span class="dim">&gt; </span>angel_save_me<span class="cursor" aria-hidden="true"></span></span>
     </a>
     <div class="hud">
-      <div class="link-state"><span id="conn" class="dot"></span><span id="conn-text">поиск сигнала…</span></div>
-      <div class="station-time" title="бортовое время, UTC"><span class="dim">utc</span> <span id="utc">--:--:--</span></div>
+      <div class="link-state"><span id="conn" class="dot"></span><span id="conn-text">searching for signal…</span></div>
+      <div class="station-time" title="station time, UTC"><span class="dim">utc</span> <span id="utc">--:--:--</span></div>
     </div>
   </header>
 
   <main class="views">
-    <section id="v-now" class="view view-now" aria-label="сейчас играет">
-      <div class="cover-wrap" id="cover-wrap"><span class="no-cover" aria-hidden="true">нет изображения</span><img id="cover" alt=""><div class="scan"></div><span class="reticle" aria-hidden="true"></span></div>
+    <section id="v-now" class="view view-now" aria-label="now playing">
+      <div class="cover-wrap" id="cover-wrap"><span class="no-cover" aria-hidden="true">no image</span><img id="cover" alt=""><div class="scan"></div><span class="reticle" aria-hidden="true"></span></div>
       <div class="np-text">
         <p id="np-title" class="np-title">—</p>
         <p id="np-artist" class="np-artist">—</p>
@@ -50,45 +50,45 @@
         <div class="times"><span id="np-pos">0:00</span><span id="np-approx" class="dim"></span><span id="np-dur">0:00</span></div>
       </div>
       <div class="actions">
-        <a id="np-open" class="btn" href="#" target="_blank" rel="noopener"><span class="glyph" aria-hidden="true">▶</span>открыть трек</a>
-        <button id="sync-btn" class="btn btn-alt" type="button" aria-pressed="false"><span class="lamp" aria-hidden="true"></span><span id="sync-label">синхрон</span></button>
-        <a id="wave-btn" class="btn btn-alt btn-wave" href="#" target="_blank" rel="noopener" hidden><span class="glyph" aria-hidden="true">◎</span>войти в мою волну</a>
+        <a id="np-open" class="btn" href="#" target="_blank" rel="noopener"><span class="glyph" aria-hidden="true">▶</span>open track</a>
+        <button id="sync-btn" class="btn btn-alt" type="button" aria-pressed="false"><span class="lamp" aria-hidden="true"></span><span id="sync-label">sync</span></button>
+        <a id="wave-btn" class="btn btn-alt btn-wave" href="#" target="_blank" rel="noopener" hidden><span class="glyph" aria-hidden="true">◎</span>join my wave</a>
       </div>
       <div id="sync-box" class="sync-box" hidden>
-        <p class="note">Синхрон включён: на каждом новом треке тут появится ссылка. Звук не передаётся, слушаешь у себя.</p>
+        <p class="note">Sync is on: a link shows up here on every new track. No audio is streamed, you listen on your own device.</p>
         <div id="sync-feed" class="sync-feed" aria-live="polite"></div>
       </div>
     </section>
 
-    <section id="v-mood" class="view view-mood" aria-label="настроение" hidden>
+    <section id="v-mood" class="view view-mood" aria-label="mood" hidden>
       <h2 class="path">/station/sensors/mood</h2>
       <div class="range">
-        <button data-range="24h" class="on">24ч</button><button data-range="7d">7д</button><button data-range="30d">30д</button>
+        <button data-range="24h" class="on">24h</button><button data-range="7d">7d</button><button data-range="30d">30d</button>
       </div>
       <div class="mood-row">
-        <canvas id="scope" width="320" height="320" aria-label="карта настроения: светлость по горизонтали, энергия по вертикали"></canvas>
+        <canvas id="scope" width="320" height="320" aria-label="mood map: valence horizontally, energy vertically"></canvas>
         <div>
           <p id="mood-label" class="mood-label">—</p>
-          <p id="mood-ru" class="dim"></p>
-          <pre id="hours" class="hours" title="энергия по часам суток"></pre>
+          <p id="mood-hint" class="dim"></p>
+          <pre id="hours" class="hours" title="energy by hour of day"></pre>
         </div>
       </div>
       <ol id="reasons" class="reasons"></ol>
     </section>
 
-    <section id="v-log" class="view view-log" aria-label="история" hidden>
+    <section id="v-log" class="view view-log" aria-label="history" hidden>
       <h2 class="path">/station/log/flight</h2>
       <ol id="log" class="log"></ol>
     </section>
 
-    <section id="v-pl" class="view view-pl" aria-label="плейлист" hidden>
+    <section id="v-pl" class="view view-pl" aria-label="playlist" hidden>
       <h2 class="path">/station/cargo/playlist</h2>
-      <div id="pl" class="pl"><p class="dim">Плейлист пока не подключён.</p></div>
+      <div id="pl" class="pl"><p class="dim">No playlist connected yet.</p></div>
     </section>
 
-    <section id="v-term" class="view view-term" aria-label="терминал" hidden>
+    <section id="v-term" class="view view-term" aria-label="terminal" hidden>
       <h2 class="path">/station/console</h2>
-      <pre id="cli-out" class="cli-out" aria-live="polite">команды: help</pre>
+      <pre id="cli-out" class="cli-out" aria-live="polite">commands: help</pre>
       <form id="cli" class="cli" autocomplete="off">
         <label for="cmd" class="prompt">guest@angel-station:~$</label>
         <input id="cmd" name="cmd" spellcheck="false" autocapitalize="off" enterkeyhint="send" placeholder="help">
@@ -96,12 +96,12 @@
     </section>
   </main>
 
-  <nav class="tabs" aria-label="разделы">
-    <button data-view="now" class="on" aria-current="page"><span class="ico">▶</span>эфир</button>
-    <button data-view="mood"><span class="ico">◐</span>настроение</button>
-    <button data-view="log"><span class="ico">≡</span>журнал</button>
-    <button data-view="pl"><span class="ico">♫</span>плейлист</button>
-    <button data-view="term"><span class="ico">&gt;_</span>консоль</button>
+  <nav class="tabs" aria-label="sections">
+    <button data-view="now" class="on" aria-current="page"><span class="ico">▶</span>live</button>
+    <button data-view="mood"><span class="ico">◐</span>mood</button>
+    <button data-view="log"><span class="ico">≡</span>log</button>
+    <button data-view="pl"><span class="ico">♫</span>playlist</button>
+    <button data-view="term"><span class="ico">&gt;_</span>console</button>
   </nav>
 </div>
 
