@@ -156,6 +156,20 @@ html { background: var(--void); }
 .yt-slot { position: absolute; inset: 6px; z-index: -1; opacity: 0; pointer-events: none; }
 .yt-slot iframe { display: block; width: 100%; height: 100%; border: 0; }
 .cover-wrap.tap .yt-slot { z-index: 5; pointer-events: auto; }
+/* ждём нажатия: обложка дышит, от неё бьёт кольцо, прицел мигает. Нажали — волна (.tap-wave), пульс стихает */
+#cover-wrap.tap:not(.tapped) { animation: tap-breathe 1.2s ease-in-out infinite; } /* id: сильнее glow-pulse радио */
+.cover-wrap.tap:not(.tapped)::before { content: ""; position: absolute; inset: -2px; z-index: 6; pointer-events: none;
+  border: 2px solid var(--act); animation: tap-ring 1.2s ease-out infinite; }
+.cover-wrap.tap:not(.tapped) .reticle { z-index: 6; width: 34px; height: 34px; opacity: 1; animation: blink .6s steps(1) infinite; }
+@keyframes tap-breathe { 50% { transform: scale(1.025); box-shadow: 0 0 60px -2px color-mix(in srgb, var(--act) 85%, transparent); } }
+@keyframes tap-ring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.09); opacity: 0; } }
+.tap-wave { position: absolute; inset: 0; z-index: 6; pointer-events: none; border: 2px solid var(--act);
+  animation: tap-wave .9s ease-out both; }
+@keyframes tap-wave { from { transform: scale(1); opacity: .95; } to { transform: scale(1.6); opacity: 0; } }
+@keyframes tap-flash { to { opacity: 0; } }
+/* кольца выходят за обложку: без этого у панели на миг появляется горизонтальная прокрутка */
+.view-now { overflow-x: hidden; }
+.btn-retry { justify-self: start; }
 /* обложка светится своим цветом (из Яндекса), пока радио играет — пульсирует */
 .cover-wrap { box-shadow: 0 0 34px -8px color-mix(in srgb, var(--glow, var(--sig)) 65%, transparent); transition: box-shadow .6s; }
 [data-status="playing"] .cover-wrap.radio { animation: glow-pulse 2.6s ease-in-out infinite; }
@@ -355,6 +369,8 @@ span.hang { display: inline-block; } /* у строчных элементов t
   .btn:active, .btn.fire, .lamp, .cursor, .cover-wrap.swap,
   .halo, .dot.live, .cover-wrap .scan, .crt::after, [data-status="playing"] .np-title,
   [data-status="playing"] .cover-wrap.radio, .incoming::before, .incoming b,
-  html.lore-on .halo, .toast b { animation: none; }
+  html.lore-on .halo, .toast b,
+  #cover-wrap.tap:not(.tapped), .cover-wrap.tap:not(.tapped)::before, .cover-wrap.tap:not(.tapped) .reticle { animation: none; }
+  .tap-wave { animation: tap-flash .4s steps(2) both; }
   html { transition: none; }
 }

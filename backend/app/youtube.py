@@ -1,7 +1,7 @@
 """Поиск текущего трека на YouTube для радио на сайте.
 
 Звук мы не скачиваем и не храним: фронт играет ролик в официальном встроенном плеере YouTube,
-сервер только подбирает video_id. Выбор ролика вынесен в чистую функцию pick() и покрыт тестами.
+сервер только подбирает video_id. Выбор роликов вынесен в чистую функцию rank() и покрыт тестами.
 
 Квота YouTube Data API — 10 000 единиц в сутки: search стоит 100, videos — 1, то есть ~99 новых
 треков в день. Поэтому соответствие трек → ролик помним в памяти процесса (на диск ничего не пишем).
@@ -51,19 +51,24 @@ def _has_word(word: str, text: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE) is not None
 
 
-def pick(track: Track, items: list[dict]) -> dict | None:
-    """Ответ videos.list -> {"video_id", "duration_ms"} лучшего ролика или None.
+ALTERNATES = 2  # запасные ролики: у слушателя ролик может быть заблокирован в его регионе
+
+
+def rank(track: Track, items: list[dict]) -> list[dict]:
+    """Ответ videos.list -> подходящие ролики {"video_id", "duration_ms"}, лучший первым.
 
     Плеер на сайте невидим, важен только звук. Предпочитаем каналы «… - Topic»: это аудио
     с альбома, тайминг как у Яндекса. Прочие ролики берём, только если длина почти совпала
     (у клипов бывают вставки). Меньше очков — лучше: секунды расхождения длительности,
-    бонусы за Topic, совпадение названия и артиста, штраф за чужие версии.
+    бонусы за Topic, совпадение названия и артиста. Чужие версии (remix, live…) звучат иначе:
+    они идут, только если ничего другого нет, и тогда одна.
     """
     want = track.duration_ms
     title = _norm(track.title)
     artists = [_norm(a) for a in track.artists if a]
     allowed = {w for w in OTHER_VERSIONS if _has_word(w, track.title)}
-    best: tuple[float, dict] | None = None
+    clean: list[tuple[float, dict]] = []
+    other: list[tuple[float, dict]] = []
     for it in items:
         status = it.get("status") or {}
         details = it.get("contentDetails") or {}
@@ -84,10 +89,17 @@ def pick(track: Track, items: list[dict]) -> dict | None:
             score -= 5
         if any(a and (a in _norm(channel) or a in _norm(name)) for a in artists):
             score -= 3
-        score += 20 * sum(1 for w in OTHER_VERSIONS if w not in allowed and _has_word(w, name))
-        if best is None or score < best[0]:
-            best = (score, {"video_id": str(it["id"]), "duration_ms": dur})
-    return best[1] if best else None
+        foreign = any(w not in allowed and _has_word(w, name) for w in OTHER_VERSIONS)
+        (other if foreign else clean).append((score, {"video_id": str(it["id"]), "duration_ms": dur}))
+    if clean:
+        return [v for _, v in sorted(clean, key=lambda x: x[0])]
+    return [min(other, key=lambda x: x[0])[1]] if other else []
+
+
+def pick(track: Track, items: list[dict]) -> dict | None:
+    """Лучший ролик или None (см. rank)."""
+    found = rank(track, items)
+    return found[0] if found else None
 
 
 def next_quota_reset(now: float) -> float:
@@ -122,19 +134,24 @@ class YouTube:
         self._clock = clock
         self._cache_size = cache_size
         self._miss_ttl = miss_ttl_s
-        self._cache: OrderedDict[str, tuple[float, dict | None]] = OrderedDict()
+        self._cache: OrderedDict[str, tuple[float, list[dict]]] = OrderedDict()
         self._inflight: dict[str, asyncio.Future] = {}
         self._quota_until = 0.0
         self._session = None
 
     async def find(self, track: Track) -> tuple[dict | None, str | None]:
-        """(ролик, причина неудачи): причина — not_found | quota | error, у найденного None."""
+        """(лучший ролик, причина неудачи): причина — not_found | quota | error, у найденного None."""
+        found, reason = await self.find_all(track)
+        return (found[0] if found else None), reason
+
+    async def find_all(self, track: Track) -> tuple[list[dict], str | None]:
+        """(лучший ролик и до ALTERNATES запасных, причина неудачи). Пустой список — не нашли."""
         hit = self._cache.get(track.id)
-        if hit is not None and (hit[1] is not None or self._clock() - hit[0] < self._miss_ttl):
+        if hit is not None and (hit[1] or self._clock() - hit[0] < self._miss_ttl):
             self._cache.move_to_end(track.id)
             return hit[1], None if hit[1] else "not_found"
         if self._clock() < self._quota_until:
-            return None, "quota"
+            return [], "quota"
         fut = self._inflight.get(track.id)
         if fut is None:  # одновременные запросы одного трека делят один поиск
             fut = asyncio.ensure_future(self._search(track))
@@ -142,7 +159,7 @@ class YouTube:
             fut.add_done_callback(lambda _: self._inflight.pop(track.id, None))
         return await asyncio.shield(fut)
 
-    async def _search(self, track: Track) -> tuple[dict | None, str | None]:
+    async def _search(self, track: Track) -> tuple[list[dict], str | None]:
         query = f"{' '.join(track.artists)} {track.title}".strip()
         try:
             found = await self._fetch("search", {
@@ -157,11 +174,11 @@ class YouTube:
         except QuotaExceeded:
             self._quota_until = next_quota_reset(self._clock())
             log.warning("youtube quota exceeded, radio search paused until the reset")
-            return None, "quota"
+            return [], "quota"
         except Exception as e:  # сеть, ответ не JSON и т.п.: не запоминаем, попробуем на следующем запросе
             log.warning("youtube search failed: %s: %s", type(e).__name__, e)
-            return None, "error"
-        result = pick(track, items)
+            return [], "error"
+        result = rank(track, items)[: 1 + ALTERNATES]
         self._cache[track.id] = (self._clock(), result)
         self._cache.move_to_end(track.id)
         while len(self._cache) > self._cache_size:

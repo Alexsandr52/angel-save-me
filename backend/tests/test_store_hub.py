@@ -130,3 +130,22 @@ def test_old_db_gets_feature_columns(tmp_path):
     assert s.missing_features(0) == ["7"]
     s.set_features("7", -8.0, "#222222", None)
     assert s.missing_features(0) == [] and s.history()[0]["loudness"] == -8.0
+
+
+def test_keepalive_sends_named_ping_event():
+    """Комментарий «: ping» браузер не видит; именованный ping — видит и понимает, что поток жив."""
+    import json
+
+    hub, clock = make()
+
+    async def go():
+        q = hub.subscribe()
+        task = asyncio.create_task(hub.keepalive(every=0))
+        while q.empty():
+            await asyncio.sleep(0)
+        task.cancel()
+        return q.get_nowait()
+
+    msg = run(go())
+    assert msg.startswith("event: ping\ndata: ") and msg.endswith("\n\n")
+    assert json.loads(msg.split("data: ", 1)[1]) == {"server_time": clock.t}

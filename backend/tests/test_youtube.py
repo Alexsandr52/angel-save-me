@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from app.models import Track
-from app.youtube import QuotaExceeded, YouTube, next_quota_reset, parse_iso_duration, pick
+from app.youtube import QuotaExceeded, YouTube, next_quota_reset, parse_iso_duration, pick, rank
 
 FIX = Path(__file__).parent / "fixtures"
 TRACK = Track("1", "Твое тело", ["somewhaat"], "2", None, "rusrap", 200_000)
@@ -57,6 +57,17 @@ def test_live_word_does_not_match_inside_other_words():
     assert pick(t, vids)["video_id"] == "a"
 
 
+def test_rank_gives_alternates_and_keeps_foreign_versions_out():
+    vids = [_upload("t", "PT3M21S", "somewhaat - Topic"), _upload("c", "PT3M22S"),
+            _upload("t2", "PT3M30S", "somewhaat - Topic")]
+    assert [v["video_id"] for v in rank(TRACK, vids)] == ["t", "t2", "c"]
+    # точный remix с Topic не обходит чистую загрузку с расхождением 4 с: это другая версия песни
+    remix = {**_upload("r", "PT3M20S", "somewhaat - Topic"), "snippet": {"title": "Твое тело (remix)", "channelTitle": "somewhaat - Topic"}}
+    assert [v["video_id"] for v in rank(TRACK, [remix, _upload("c", "PT3M24S")])] == ["c"]
+    # чужая версия — только если ничего другого нет, и одна
+    assert [v["video_id"] for v in rank(TRACK, [remix, {**remix, "id": "r2"}])] == ["r"]
+
+
 class FakeApi:
     def __init__(self, videos=None, error=None):
         self.calls = []
@@ -85,6 +96,14 @@ def test_find_caches_and_shares_inflight():
     a, b, c = asyncio.run(run())
     assert a == b == c == ({"video_id": "topic", "duration_ms": 202_000}, None)
     assert api.calls == ["search", "videos"]  # один поиск на три запроса
+
+
+def test_find_all_returns_best_with_alternates():
+    vids = [_upload(f"t{i}", f"PT3M{20 + i}S", "somewhaat - Topic") for i in range(5)]
+    yt = YouTube("k", fetch=FakeApi(videos=vids))
+    found, reason = asyncio.run(yt.find_all(TRACK))
+    assert reason is None and [v["video_id"] for v in found] == ["t0", "t1", "t2"]  # лучший + 2 запасных
+    assert asyncio.run(yt.find(TRACK)) == ({"video_id": "t0", "duration_ms": 200_000}, None)
 
 
 def test_find_remembers_miss_for_a_while():

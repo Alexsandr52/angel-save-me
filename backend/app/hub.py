@@ -177,8 +177,11 @@ class Hub:
             await asyncio.sleep(every)
             if self.status() != self._last_status:  # истекла оценка «играет» — сообщим фронту
                 self._broadcast("status")
+            # именованное событие, а не комментарий: комментарии EventSource не показывает,
+            # а по ping браузер понимает, что поток жив (иначе переподключается сам)
+            ping = f"event: ping\ndata: {json.dumps({'server_time': self._clock()})}\n\n"
             for q in list(self._subs):
-                self._put(q, ": ping\n\n")
+                self._put(q, ping)
 
 
 # ---------- demo-источник для разработки фронта без токена ----------

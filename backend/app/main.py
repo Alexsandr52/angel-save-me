@@ -79,10 +79,14 @@ async def _no_like(_: str) -> bool:
 
 
 async def _fallback_poller(hub: Hub, yandex, ynison) -> None:
-    """Если Ynison не подключён или молчит больше 10 минут — берём текущий трек из очереди."""
+    """Если Ynison не подключён — берём текущий трек из очереди.
+
+    Тишина Ynison — не повод: он шлёт сообщения только при изменениях, и на долгой паузе молчит.
+    Опрос тогда выдавал остановленный трек за играющий. Мёртвое соединение ловит heartbeat (ynison.py).
+    """
     while True:
         await asyncio.sleep(settings.poll_interval_s)
-        if ynison.connected and time.time() - ynison.last_message_at < 600:
+        if ynison.connected:
             continue
         try:
             await hub.on_state(await yandex.queue_state())
@@ -292,12 +296,15 @@ async def radio(request: Request):
     hub = request.app.state.hub
     track = hub.track
     if track is None or hub.status() == "offline":
-        return {"track_id": None, "video_id": None, "yt_duration_ms": 0, "reason": "offline"}
-    found, reason = await yt.find(track)
+        return {"track_id": None, "video_id": None, "yt_duration_ms": 0, "alternates": [], "reason": "offline"}
+    found, reason = await yt.find_all(track)
+    best = found[0] if found else None
     return {
         "track_id": track.id,
-        "video_id": found["video_id"] if found else None,
-        "yt_duration_ms": found["duration_ms"] if found else 0,
+        "video_id": best["video_id"] if best else None,
+        "yt_duration_ms": best["duration_ms"] if best else 0,
+        # запасные ролики: основной может не играть у слушателя (регион, VPN в другой стране)
+        "alternates": found[1:],
         "reason": reason,
     }
 

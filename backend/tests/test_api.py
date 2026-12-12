@@ -82,9 +82,9 @@ class FakeYouTube:
     def __init__(self):
         self.asked = []
 
-    async def find(self, track):
+    async def find_all(self, track):
         self.asked.append(track.id)
-        return {"video_id": "vid", "duration_ms": 1000}, None
+        return [{"video_id": "vid", "duration_ms": 1000}, {"video_id": "alt", "duration_ms": 1001}], None
 
     async def close(self):
         pass
@@ -98,11 +98,13 @@ def test_radio_only_current_track(client):
     yt = client.app.state.youtube = FakeYouTube()
     hub = client.app.state.hub
     hub.track = None
-    assert client.get("/api/radio").json() == {"track_id": None, "video_id": None, "yt_duration_ms": 0, "reason": "offline"}
+    assert client.get("/api/radio").json() == {"track_id": None, "video_id": None, "yt_duration_ms": 0,
+                                              "alternates": [], "reason": "offline"}
     hub.track = Track("x", "X", ["A"], "1", None, "rock", 1000)
     hub.state.active, hub.state.paused = True, False
     r = client.get("/api/radio", params={"track_id": "other"}).json()  # чужой id игнорируется
-    assert r == {"track_id": "x", "video_id": "vid", "yt_duration_ms": 1000, "reason": None}
+    assert r == {"track_id": "x", "video_id": "vid", "yt_duration_ms": 1000,
+                 "alternates": [{"video_id": "alt", "duration_ms": 1001}], "reason": None}
     assert yt.asked == ["x"]
 
 
@@ -123,3 +125,40 @@ def test_lore_only_current_track(client, tmp_path, monkeypatch):
     hub.state.active, hub.state.paused = True, False
     r = client.get("/api/lore", params={"track_id": "other"}).json()  # чужой id игнорируется
     assert r["track_id"] == "x" and set(r["lines"]) == {"logo", "title", "warning", "intercept"}
+
+
+def test_fallback_poller_only_when_ynison_disconnected(monkeypatch):
+    """Ynison молчит на долгой паузе: это не повод верить устаревшей очереди."""
+    import asyncio
+
+    from app.models import PlayerState
+
+    monkeypatch.setattr(settings, "poll_interval_s", 0)
+
+    class Ynison:
+        connected, last_message_at = True, 0.0  # подключён, но молчит давно
+
+    class Yandex:
+        polls = 0
+
+        async def queue_state(self):
+            self.polls += 1
+            return PlayerState()
+
+    class HubStub:
+        async def on_state(self, state):
+            pass
+
+    async def run(ynison, yandex):
+        task = asyncio.create_task(main._fallback_poller(HubStub(), yandex, ynison))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        task.cancel()
+
+    y = Yandex()
+    asyncio.run(run(Ynison(), y))
+    assert y.polls == 0
+    off = Ynison()
+    off.connected = False
+    asyncio.run(run(off, y))
+    assert y.polls > 0
