@@ -312,10 +312,11 @@ const HACK_LINES = ["> intercepting carrier", "> breaking encryption", "> decodi
 let storm = false; // glitchLoop в режиме шторма
 const scramble = (s) => [...(s || "——————")].map((c) => (c === " " ? " " : noise())).join("");
 const transition = {
-  active: false, timer: 0, tick: 0,
+  active: false, timer: 0, tick: 0, seq: 0,
   start() {
     if (this.active) return;
     this.active = true;
+    this.seq++;
     $("incoming-log").textContent = "";
     $("incoming").hidden = false;
     if (reduced) return;
@@ -327,7 +328,7 @@ const transition = {
         node._decode = null; // останавливаем идущую расшифровку
         node.textContent = scramble(node.dataset.text);
       }
-      if (this.tick++ % 5 === 0) {
+      if (this.tick++ % 5 === 0 && !meterBusy()) { // у радио вместо взлома печатается загрузка (drawMeter)
         const log = $("incoming-log");
         const lines = log.textContent ? log.textContent.split("\n") : [];
         lines.push(pick(HACK_LINES) + "".padEnd(1 + Math.floor(Math.random() * 3), "."));
@@ -392,41 +393,49 @@ const remember = (on) => { try { on ? localStorage.setItem(RADIO_KEY, "1") : loc
 const remembered = () => { try { return localStorage.getItem(RADIO_KEY) === "1"; } catch { return false; } };
 const setTap = (on) => $("cover-wrap").classList.toggle("tap", on);
 
-// ---------- полоса «synchronization» ----------
-// Сколько займёт этап, заранее не известно: полоса прыгает к началу этапа и ползёт к его концу.
-const STAGES = {
-  search: [3, 20, "searching the track"],
-  player: [20, 50, "loading YouTube"],
-  buffer: [50, 85, "buffering"],
-  tap: [55, 85, "tap the cover if it doesn't start"],
-  align: [85, 98, "aligning with angel"],
-  done: [100, 100, "synced"],
-};
-const meter = { shown: 0, from: 0, to: 0, timer: 0, hideTimer: 0 };
+// ---------- загрузка: лог в стиле conda на обложке, пока идёт переход ----------
+// Сколько займёт этап, заранее не известно: прогресс прыгает к началу этапа и ползёт к его концу.
+const STAGES = { search: [3, 20], player: [20, 50], buffer: [50, 85], tap: [55, 85], align: [85, 98], done: [100, 100] };
+const STEP = { search: 0, player: 1, buffer: 2, tap: 2, align: 3, done: 3 }; // какая строка conda сейчас идёт
+const SPIN = "|/-\\";
+const meter = { stage: null, shown: 0, to: 0, timer: 0, spin: 0 };
 function syncStage(name) {
-  const [from, to, label] = STAGES[name];
-  clearTimeout(meter.hideTimer);
-  if ($("sync-meter").hidden) meter.shown = 0;
-  $("sync-meter").hidden = false;
-  $("sync-stage").textContent = `synchronization: ${label}`;
-  meter.from = from; meter.to = to;
+  const [from, to] = STAGES[name];
+  meter.stage = name;
+  meter.to = to;
   meter.shown = Math.max(meter.shown, from);
-  if (!meter.timer) meter.timer = setInterval(drawMeter, 150);
+  if (!meter.timer) meter.timer = setInterval(drawMeter, 120);
   drawMeter();
-  if (name === "done") meter.hideTimer = setTimeout(hideMeter, 1500);
+}
+function hideMeter() {
+  clearInterval(meter.timer);
+  meter.timer = 0; meter.stage = null; meter.shown = 0;
+}
+const meterBusy = () => meter.stage !== null && meter.stage !== "done";
+
+// «пакет» — трек, который сейчас загружается: имя, примерный размер (≈128 кбит/с), полоса tqdm
+function condaLog() {
+  const k = STEP[meter.stage] ?? 0;
+  const spin = SPIN[meter.spin % SPIN.length];
+  const lines = [`Collecting signal metadata: ${k > 0 ? "done" : spin}`];
+  if (k >= 1) lines.push(`Solving environment: ${k > 1 ? "done" : spin}`);
+  if (k >= 2) {
+    const t = radio.pending?.track ?? view.snap?.track;
+    const name = (t ? t.title : "signal").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "signal";
+    const mb = `${(((t?.duration_ms || 200_000) / 1000) * 16 / 1024).toFixed(1)} MB`;
+    const p = k >= 3 ? 100 : Math.min(99, Math.max(0, Math.floor(((meter.shown - 50) / 35) * 100)));
+    const bar = "#".repeat(Math.floor(p / 10)) + (p % 10 && p < 100 ? String(p % 10) : "");
+    lines.push("", "Downloading and Extracting Packages:",
+      `${name.slice(0, 10).padEnd(10)} | ${mb.padStart(6)} | ${bar.padEnd(10)} | ${String(p).padStart(3)}%`);
+  }
+  if (k >= 3) lines.push("Preparing transaction: done", "Verifying transaction: done", "Executing transaction: done");
+  return lines.join("\n");
 }
 function drawMeter() {
   if (meter.shown < meter.to) meter.shown += (meter.to - meter.shown) * 0.035;
-  const p = Math.floor(meter.shown);
-  $("sync-fill").style.width = `${p}%`;
-  $("sync-pct").textContent = `${p}%`;
+  meter.spin++;
+  if (state.sync && transition.active) $("incoming-log").textContent = condaLog();
 }
-function hideMeter() {
-  clearInterval(meter.timer); clearTimeout(meter.hideTimer);
-  meter.timer = 0;
-  $("sync-meter").hidden = true;
-}
-const meterBusy = () => !$("sync-meter").hidden && meter.to < 100;
 
 function loadYT() {
   if (radio.ready) return radio.ready;
@@ -478,9 +487,13 @@ function onRadioState(e) {
   radio.tapAsked = false;
   radio.ourPause = false;
   setTap(false);
-  if (radio.pending) { const snap = radio.pending; radio.pending = null; transition.end(snap); }
   radioSay(SAY_ON);
-  if (meterBusy()) syncStage("align");
+  if (radio.pending) {
+    const snap = radio.pending, seq = transition.seq;
+    radio.pending = null;
+    syncStage("done");
+    setTimeout(() => { if (transition.seq === seq) transition.end(snap); hideMeter(); }, 600);
+  }
   follow(stateAt(performance.now() - RADIO_DELAY_MS));
 }
 
@@ -599,7 +612,6 @@ function follow(h) {
   // angel продолжил после паузы (наша пауза или ролик подготовлен на паузе)
   if ((st === S.PAUSED && radio.ourPause) || st === S.CUED) {
     radio.ourPause = false;
-    syncStage("align");
     p.seekTo((h.pos + SEEK_LEAD_MS) / 1000, true); p.playVideo();
     return;
   }
@@ -608,11 +620,8 @@ function follow(h) {
   if (Math.abs(p.getCurrentTime() * 1000 - h.pos) > SYNC_TOLERANCE_MS) {
     if (now - radio.lastSeek > 3000) { // после перемотки даём плееру догрузиться
       radio.lastSeek = now;
-      syncStage("align");
       p.seekTo((h.pos + SEEK_LEAD_MS) / 1000, true);
     }
-  } else if (meterBusy()) {
-    syncStage("done");
   }
 }
 
