@@ -29,17 +29,18 @@
       <svg class="halo" viewBox="0 0 22 6" aria-hidden="true" shape-rendering="crispEdges">
         <path d="M5 0h12v1H5zM2 1h3v1H2zM17 1h3v1h-3zM0 2h2v2H0zM20 2h2v2h-2zM2 4h3v1H2zM17 4h3v1h-3zM5 5h12v1H5z"/>
       </svg>
-      <span class="logo-text"><span class="dim">&gt; </span>angel_save_me<span class="cursor" aria-hidden="true"></span></span>
+      <span class="logo-text"><span class="dim">&gt; </span><span id="logo-name">angel_save_me</span><span class="cursor" aria-hidden="true"></span></span>
     </a>
     <div class="hud">
       <div class="link-state"><span id="conn" class="dot"></span><span id="conn-text">searching for signal…</span></div>
       <div class="station-time" title="station time, UTC"><span class="dim">utc</span> <span id="utc">--:--:--</span></div>
     </div>
   </header>
+  <div id="toast" class="toast" role="status" hidden><b>⚠ WARNING</b><span id="toast-text"></span></div>
 
   <main class="views">
     <section id="v-now" class="view view-now" aria-label="now playing">
-      <div class="cover-wrap" id="cover-wrap"><span class="no-cover" aria-hidden="true">no image</span><img id="cover" alt=""><div class="scan"></div><span class="reticle" aria-hidden="true"></span><div id="yt-slot" class="yt-slot"><div id="yt"></div></div><div id="incoming" class="incoming" hidden><b>INCOMING SIGNAL</b><pre id="incoming-log"></pre></div></div>
+      <div class="cover-wrap" id="cover-wrap"><span class="no-cover" aria-hidden="true">no image</span><img id="cover" alt=""><div class="scan"></div><span class="reticle" aria-hidden="true"></span><div id="yt-slot" class="yt-slot"><div id="yt"></div></div><div id="incoming" class="incoming" hidden><b>INCOMING SIGNAL</b><p id="incoming-lore" class="incoming-lore"></p><pre id="incoming-log"></pre></div></div>
       <div class="np-text">
         <p id="np-title" class="np-title">—</p>
         <p id="np-artist" class="np-artist">—</p>

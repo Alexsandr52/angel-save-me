@@ -84,6 +84,14 @@ class Yandex:
                 done += 1
         return done
 
+    async def lyrics(self, track_id: str) -> str | None:
+        """Текст песни (для лора: уходит только в модель, на сайт не выводится). Нет текста — None."""
+        try:
+            found = await self.client.tracks_lyrics(track_id, "TEXT")
+            return await found.fetch_lyrics_async() if found else None
+        except Exception:  # NotFoundError — у трека нет текста; прочее для лора не критично
+            return None
+
     async def is_liked(self, track_id: str) -> bool:
         if time.time() - self._likes_at > 600:
             try:

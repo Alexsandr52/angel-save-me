@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     # радио на сайте: поиск текущего трека на YouTube (звук играет встроенный плеер YouTube)
     youtube_api_key: str = ""
     youtube_proxy: str = ""  # http://user:pass@host:port, если googleapis недоступен с сервера
+    # лор: фразы под трек от YandexGPT (Yandex Cloud AI Studio) + свои строки из lore.md
+    yandex_gpt_key: str = ""
+    yandex_gpt_folder: str = ""
+    yandex_gpt_model: str = "yandexgpt-5.1"
+    lore_path: str = "/srv/lore/lore.md"
+    lore_max_per_day: int = 150
     # опрос очереди, если Ynison недоступен
     poll_interval_s: float = 15.0
     # трек считается пропущенным, если прослушан меньше этой доли

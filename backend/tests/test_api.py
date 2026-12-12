@@ -113,3 +113,13 @@ def test_youtube_key_redacted():
         for f in h.filters:
             f.filter(rec)
     assert "YTKEY42" not in logging.Formatter().format(rec)
+
+
+def test_lore_only_current_track(client, tmp_path, monkeypatch):
+    hub = client.app.state.hub
+    hub.track = None
+    assert client.get("/api/lore").json() == {"track_id": None, "lines": {}}
+    hub.track = Track("x", "X", ["A"], "1", None, "rock", 1000)
+    hub.state.active, hub.state.paused = True, False
+    r = client.get("/api/lore", params={"track_id": "other"}).json()  # чужой id игнорируется
+    assert r["track_id"] == "x" and set(r["lines"]) == {"logo", "title", "warning", "intercept"}

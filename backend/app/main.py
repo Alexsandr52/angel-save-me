@@ -68,7 +68,7 @@ def install_redaction(*secrets: str) -> None:
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-install_redaction(settings.yandex_token, settings.youtube_api_key)
+install_redaction(settings.yandex_token, settings.youtube_api_key, settings.yandex_gpt_key)
 log = logging.getLogger("angel")
 
 RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
@@ -102,7 +102,7 @@ async def _backfill(yandex, store: Store) -> None:
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
-    install_redaction(settings.yandex_token, settings.youtube_api_key)  # uvicorn мог перенастроить логи после импорта
+    install_redaction(settings.yandex_token, settings.youtube_api_key, settings.yandex_gpt_key)  # uvicorn мог перенастроить логи после импорта
     store = Store(settings.db_path)
     tasks: list[asyncio.Task] = []
     app.state.yandex = None
@@ -132,11 +132,19 @@ async def lifespan(app: FastAPI):
         from .youtube import YouTube
 
         app.state.youtube = YouTube(settings.youtube_api_key, settings.youtube_proxy)
+    from .lore import Lore
+
+    y = app.state.yandex
+    app.state.lore = Lore(
+        store, settings.lore_path, settings.yandex_gpt_key, settings.yandex_gpt_folder, settings.yandex_gpt_model,
+        settings.lore_max_per_day, lyrics=y.lyrics if y else None, is_liked=y.is_liked if y else None,
+    )
     yield
     for t in tasks:
         t.cancel()
     if app.state.youtube is not None:
         await app.state.youtube.close()
+    await app.state.lore.close()
 
 
 app = FastAPI(title="angel save me", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -292,6 +300,16 @@ async def radio(request: Request):
         "yt_duration_ms": found["duration_ms"] if found else 0,
         "reason": reason,
     }
+
+
+@app.get("/api/lore")
+async def lore(request: Request):
+    """Фразы лора для текущего трека. Произвольные id снаружи не принимаем: генерации платные."""
+    hub = request.app.state.hub
+    track = hub.track
+    if track is None or hub.status() == "offline":
+        return {"track_id": None, "lines": {}}
+    return {"track_id": track.id, "lines": await request.app.state.lore.lines(track)}
 
 
 class Message(BaseModel):

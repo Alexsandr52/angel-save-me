@@ -254,7 +254,9 @@ const NO_COLOR = "#999999"; // так Яндекс отдаёт цвет обл�
 function paint(n) {
   view.snap = n;
   const t = n.track;
-  decode($("np-title"), t ? t.title : "radio silence");
+  const title = $("np-title");
+  if (title.classList.contains("lore") && t?.id !== lore.titleFor) title.classList.remove("lore");
+  if (!title.classList.contains("lore")) decode(title, t ? t.title : "radio silence");
   decode($("np-artist"), t ? t.artists.join(", ") : "angel is not listening to anything right now", 900);
   $("np-genre").textContent = t?.genre ?? "";
   $("np-via").textContent = VIA[n.via] ?? "";
@@ -296,7 +298,7 @@ function renderNow(n, event) {
   const first = state.lastTrackId === null;
   const changed = event === "track" && t && t.id !== state.lastTrackId;
   if (t) state.lastTrackId = t.id;
-  if (changed) loadHistory();
+  if (changed) { loadHistory(); loadLore(); }
   if (state.sync) { // экран ведёт радио: оно переключит трек, когда тот зазвучит у слушателя
     if (changed) radioLookup(t.id);
     radioTick();
@@ -319,6 +321,7 @@ const transition = {
     this.seq++;
     $("incoming-log").textContent = "";
     $("incoming").hidden = false;
+    loreIntercept();
     if (reduced) return;
     storm = true;
     this.tick = 0;
@@ -667,6 +670,109 @@ function toggleSync(on = !state.sync) {
   return on ? "radio on" : "radio off";
 }
 
+// ---------- лор: иногда сквозь интерфейс прорывается голос angel ----------
+// Фразы под играющий трек приходят с сервера (/api/lore: YandexGPT по лору владельца + его строки).
+// Раз в 50–110 с, пока трек играет, одна фраза на 4–6 с подменяет логотип, название трека или
+// всплывает предупреждением станции; интерфейс на это время перекрашивается в цвет обложки.
+// ?lore в адресе — просмотр: событие каждые 8 с.
+const lore = { trackId: null, lines: {}, used: new Set(), busy: false, titleFor: null };
+const LORE_PREVIEW = new URLSearchParams(location.search).has("lore");
+const LORE_KINDS = [["title", 35], ["logo", 25], ["warning", 25]];
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const coverColor = (t) => [t?.color_accent, t?.color_avg].find((c) => /^#[0-9a-f]{6}$/i.test(c || "") && c.toLowerCase() !== NO_COLOR);
+
+async function loadLore() {
+  try {
+    const r = await api("/api/lore");
+    if (r.track_id !== lore.trackId) lore.used.clear();
+    lore.trackId = r.track_id;
+    lore.lines = r.lines || {};
+  } catch { /* без лора станция просто молчит */ }
+}
+
+// фраза, которая ещё не звучала на этом треке (если все звучали — любая)
+function lorePick(kind) {
+  const all = lore.lines[kind] || [];
+  const fresh = all.filter((p) => !lore.used.has(p));
+  const p = pick(fresh.length ? fresh : all);
+  if (p) lore.used.add(p);
+  return p;
+}
+
+function loreColor(on) {
+  const root = document.documentElement;
+  const c = on && coverColor(view.snap?.track);
+  if (c) root.style.setProperty("--lore", c); else root.style.removeProperty("--lore");
+  root.classList.toggle("lore-on", on);
+}
+
+const LORE_SHOW = {
+  async logo(text) {
+    const node = $("logo-name");
+    if (!reduced) glitch(document.querySelector(".logo"), "gl-split", 300);
+    decode(node, text, 500);
+    await pause(rnd(4000, 6000));
+    decode(node, "angel_save_me", 500);
+    await pause(600);
+  },
+  async title(text) {
+    const node = $("np-title");
+    lore.titleFor = view.snap?.track?.id;
+    node.classList.add("lore"); // paint() не трогает название, пока на нём фраза
+    decode(node, text, 600);
+    await pause(rnd(4000, 6000));
+    if (node.classList.contains("lore")) { // трек мог смениться: тогда paint() уже вернул название сам
+      node.classList.remove("lore");
+      decode(node, view.snap?.track?.title ?? "", 600);
+    }
+  },
+  async warning(text) {
+    const box = $("toast");
+    delete $("toast-text").dataset.text;
+    $("toast-text").textContent = "";
+    box.hidden = false;
+    if (!reduced) glitch(box, "gl-split", 260);
+    decode($("toast-text"), text, 700);
+    await pause(5000);
+    if (!reduced) { box.classList.add("out"); await pause(320); box.classList.remove("out"); }
+    box.hidden = true;
+  },
+};
+
+async function loreEvent() {
+  const n = view.snap;
+  if (lore.busy || !n?.track || n.status !== "playing" || transition.active || document.hidden) return;
+  if (lore.trackId !== n.track.id) return loadLore(); // фразы ещё от прошлого трека
+  const kinds = LORE_KINDS.filter(([k]) => lore.lines[k]?.length);
+  if (!kinds.length) return;
+  let r = Math.random() * kinds.reduce((a, [, w]) => a + w, 0);
+  const [kind] = kinds.find(([, w]) => (r -= w) < 0);
+  lore.busy = true;
+  loreColor(true);
+  try {
+    await LORE_SHOW[kind](lorePick(kind));
+  } finally {
+    loreColor(false);
+    lore.busy = false;
+  }
+}
+
+function loreLoop(first = true) {
+  const delay = LORE_PREVIEW ? 8000 : first ? rnd(20_000, 40_000) : rnd(50_000, 110_000);
+  setTimeout(async () => {
+    try { await loreEvent(); } finally { loreLoop(false); }
+  }, delay);
+}
+
+// экран взлома: среди строк проскакивает перехваченная фраза (нового трека или прошлого, если новая не готова)
+function loreIntercept() {
+  const node = $("incoming-lore");
+  delete node.dataset.text;
+  node.textContent = "";
+  const p = lorePick("intercept");
+  if (p) setTimeout(() => { if (transition.active) decode(node, `> перехвачено: ${p}`, 700); }, 500);
+}
+
 // ---------- SSE ----------
 let es = null, retryTimer = 0, retryDelay = 5000;
 const setConn = (cls, text) => { $("conn").className = `dot ${cls}`; $("conn-text").textContent = text; };
@@ -912,7 +1018,8 @@ async function main() {
   connect();
   document.addEventListener("visibilitychange", resume);
   addEventListener("pageshow", (e) => { if (e.persisted) resume(); });
-  loadMood(); loadHistory(); loadPlaylist(); loadWave();
+  loadMood(); loadHistory(); loadPlaylist(); loadWave(); loadLore();
+  loreLoop();
   // слушал радио раньше: заранее и без звука готовим плеер YouTube, чтобы sync включался быстрее
   if (remembered()) setTimeout(() => loadYT().catch(() => {}), 1500);
   const utc = () => ($("utc").textContent = new Date().toISOString().slice(11, 19));

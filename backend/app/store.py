@@ -28,6 +28,13 @@ CREATE TABLE IF NOT EXISTS messages (
     day TEXT NOT NULL,
     text TEXT NOT NULL
 );
+-- лор: фразы модели под трек (JSON); пустая строка — модель отказала, повтор через сутки
+CREATE TABLE IF NOT EXISTS lore (
+    track_id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 """
 # колонки, добавленные после первой версии: (имя, тип). Существующие базы дополняются при старте.
 MIGRATIONS = [("loudness", "REAL"), ("color_avg", "TEXT"), ("color_accent", "TEXT")]
@@ -108,6 +115,29 @@ class Store:
 
     def delete_messages(self, up_to_id: int) -> None:
         self.db.execute("DELETE FROM messages WHERE id <= ?", (up_to_id,))
+        self.db.commit()
+
+    def get_lore(self, track_id: str):
+        return self.db.execute("SELECT * FROM lore WHERE track_id=?", (track_id,)).fetchone()
+
+    def put_lore(self, track_id: str, data: str, model: str, at: float) -> None:
+        self.db.execute("INSERT OR REPLACE INTO lore (track_id,data,model,created_at) VALUES (?,?,?,?)",
+                        (track_id, data, model, at))
+        self.db.commit()
+
+    def lore_since(self, ts: float) -> int:
+        """Сколько генераций было с момента ts (для дневного лимита)."""
+        return self.db.execute("SELECT COUNT(*) FROM lore WHERE created_at >= ?", (ts,)).fetchone()[0]
+
+    def recent_lore(self, limit: int = 10) -> list[dict]:
+        rows = self.db.execute("SELECT * FROM lore ORDER BY created_at DESC LIMIT ?", (limit,))
+        return [dict(r) for r in rows]
+
+    def forget_lore(self, track_id: str | None = None) -> None:
+        if track_id is None:
+            self.db.execute("DELETE FROM lore")
+        else:
+            self.db.execute("DELETE FROM lore WHERE track_id=?", (track_id,))
         self.db.commit()
 
     def last(self) -> dict | None:

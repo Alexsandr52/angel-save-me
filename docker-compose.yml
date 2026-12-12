@@ -7,6 +7,8 @@ services:
       TZ: Europe/Moscow
     volumes:
       - angel-data:/data
+      # лор для модели: личный файл на сервере, в git не попадает (каталог, а не файл: редакторы подменяют файл)
+      - ./lore:/srv/lore:ro
     restart: unless-stopped
     # порт 8000 наружу не публикуется: бэкенд доступен только Caddy
     healthcheck:

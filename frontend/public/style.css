@@ -6,6 +6,8 @@
   src: url(/fonts/share-tech-mono-latin.woff2) format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+/* --sig регистрируем как цвет, чтобы он плавно перетекал, когда прорывается лор */
+@property --sig { syntax: "<color>"; inherits: true; initial-value: #19d9ff; }
 :root {
   --mono: "Share Tech Mono", ui-monospace, monospace;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -257,6 +259,25 @@ html { background: var(--void); }
 .btn-wave { grid-column: 1 / -1; }
 .btn-alt.btn-wave, .btn-wave { --bc: var(--act); }
 
+/* ---------- лор: голос angel прорывается сквозь интерфейс ---------- */
+html { transition: --sig .6s ease; }
+html.lore-on { --sig: color-mix(in srgb, var(--lore, var(--act)) 72%, white); }
+html.lore-on .halo { animation: halo-lore .45s steps(2) infinite; }
+@keyframes halo-lore {
+  50% { filter: drop-shadow(0 0 14px var(--sig)) drop-shadow(0 0 4px var(--sig)); opacity: .75; }
+}
+.np-title.lore { color: var(--act); text-shadow: 0 0 12px color-mix(in srgb, var(--act) 60%, transparent); }
+.toast {
+  position: fixed; z-index: 50; left: 50%; top: 4.6rem; translate: -50% 0; width: min(92vw, 420px);
+  display: grid; gap: .25rem; padding: .6rem .9rem; background: color-mix(in srgb, var(--void) 88%, transparent);
+  border: 1px solid var(--act); box-shadow: 0 0 22px -6px var(--act); font-size: .85rem;
+}
+.toast b { font-weight: normal; color: var(--act); letter-spacing: .2em; font-size: .75rem; animation: blink .8s steps(1) infinite; }
+.toast span { color: var(--ink); overflow-wrap: anywhere; }
+.toast.out { animation: toast-out .32s steps(3) 1 forwards; }
+@keyframes toast-out { 50% { transform: translateX(6px); clip-path: inset(30% 0 20% 0); } 100% { opacity: 0; clip-path: inset(50% 0 50% 0); } }
+.incoming-lore { position: relative; width: 100%; min-height: 1.3em; color: var(--act); font-size: .78rem; overflow-wrap: anywhere; }
+
 /* ---------- постоянная анимация ---------- */
 /* подвисание: строка на миг съезжает и двоится */
 .hang { transform: translateX(2px); text-shadow: -2px 0 var(--act), 2px 0 var(--sig); }
@@ -333,5 +354,7 @@ span.hang { display: inline-block; } /* у строчных элементов t
 @media (prefers-reduced-motion: reduce) {
   .btn:active, .btn.fire, .lamp, .cursor, .cover-wrap.swap,
   .halo, .dot.live, .cover-wrap .scan, .crt::after, [data-status="playing"] .np-title,
-  [data-status="playing"] .cover-wrap.radio, .incoming::before, .incoming b { animation: none; }
+  [data-status="playing"] .cover-wrap.radio, .incoming::before, .incoming b,
+  html.lore-on .halo, .toast b { animation: none; }
+  html { transition: none; }
 }
