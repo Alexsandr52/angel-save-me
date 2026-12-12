@@ -20,7 +20,8 @@ from .models import Track
 log = logging.getLogger(__name__)
 
 API = "https://www.googleapis.com/youtube/v3"
-MAX_DIFF_MS = 15_000  # ролик длиннее или короче трека больше чем на 15 с — другая версия, синхрон не сойдётся
+MAX_DIFF_MS = 15_000  # Topic: длиннее или короче трека больше чем на 15 с — другая версия, синхрон не сойдётся
+MAX_DIFF_OTHER_MS = 5_000  # прочие ролики (клипы, загрузки): только почти точное совпадение длины
 # версии, которые звучат иначе, чем трек у Яндекса (если слова нет в самом названии трека)
 OTHER_VERSIONS = ("live", "cover", "remix", "slowed", "sped up", "speed up", "nightcore", "8d", "karaoke",
                   "instrumental", "reverb", "bass boosted", "концерт", "кавер", "ремикс")
@@ -53,9 +54,10 @@ def _has_word(word: str, text: str) -> bool:
 def pick(track: Track, items: list[dict]) -> dict | None:
     """Ответ videos.list -> {"video_id", "duration_ms"} лучшего ролика или None.
 
-    Берём только каналы «… - Topic»: это аудио с альбома (тайминг как у Яндекса), а вместо
-    видео там статичная обложка. Меньше очков — лучше: секунды расхождения длительности,
-    бонусы за совпадение названия и артиста, штраф за чужие версии.
+    Плеер на сайте невидим, важен только звук. Предпочитаем каналы «… - Topic»: это аудио
+    с альбома, тайминг как у Яндекса. Прочие ролики берём, только если длина почти совпала
+    (у клипов бывают вставки). Меньше очков — лучше: секунды расхождения длительности,
+    бонусы за Topic, совпадение названия и артиста, штраф за чужие версии.
     """
     want = track.duration_ms
     title = _norm(track.title)
@@ -71,12 +73,13 @@ def pick(track: Track, items: list[dict]) -> dict | None:
         if (details.get("contentRating") or {}).get("ytRating") == "ytAgeRestricted":
             continue  # встроенный плеер такие не играет
         dur = parse_iso_duration(details.get("duration"))
-        if not dur or (want and abs(dur - want) > MAX_DIFF_MS):
-            continue
         name, channel = snippet.get("title") or "", snippet.get("channelTitle") or ""
-        if not channel.endswith(" - Topic"):
-            continue  # клипы и пользовательские загрузки: там видео, а нужен только звук под обложкой
+        topic = channel.endswith(" - Topic")
+        if not dur or (want and abs(dur - want) > (MAX_DIFF_MS if topic else MAX_DIFF_OTHER_MS)):
+            continue
         score = abs(dur - want) / 1000 if want else 0.0
+        if topic:
+            score -= 10
         if title and title in _norm(name):
             score -= 5
         if any(a and (a in _norm(channel) or a in _norm(name)) for a in artists):

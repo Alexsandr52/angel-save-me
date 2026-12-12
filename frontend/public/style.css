@@ -148,11 +148,25 @@ html { background: var(--void); }
 
 .note { font-size: .8rem; color: var(--dim); max-width: 60ch; }
 .sync-box { display: grid; gap: .4rem; }
-/* радио: плеер YouTube на месте обложки. Поверх плеера ничего не рисуем (правила YouTube) */
-.yt-slot { position: absolute; inset: 6px; background: #000; }
+/* радио: плеер YouTube спрятан под обложкой; виден, только если для старта нужно нажать на него */
+.cover-wrap { isolation: isolate; }
+.yt-slot { position: absolute; inset: 6px; z-index: -1; opacity: 0; pointer-events: none; }
 .yt-slot iframe { display: block; width: 100%; height: 100%; border: 0; }
-.cover-wrap.radio :is(img, .no-cover, .scan, .reticle) { display: none; }
-.cover-wrap.radio { min-width: 212px; } /* плеер не меньше 200×200 */
+.cover-wrap.tap .yt-slot { z-index: 5; opacity: 1; pointer-events: auto; }
+/* обложка светится своим цветом (из Яндекса), пока радио играет — пульсирует */
+.cover-wrap { box-shadow: 0 0 34px -8px color-mix(in srgb, var(--glow, var(--sig)) 65%, transparent); transition: box-shadow .6s; }
+[data-status="playing"] .cover-wrap.radio { animation: glow-pulse 2.6s ease-in-out infinite; }
+@keyframes glow-pulse { 50% { box-shadow: 0 0 56px -4px color-mix(in srgb, var(--glow, var(--sig)) 90%, transparent); } }
+/* смена трека: входящий сигнал, идёт взлом */
+.incoming { position: absolute; inset: 6px; z-index: 3; display: grid; align-content: center; justify-items: center; gap: .7rem;
+  padding: 1rem; overflow: hidden; background: var(--void); }
+.incoming[hidden] { display: none; }
+.incoming::before { content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--ink) 9%, transparent) 0 2px, transparent 2px 5px);
+  animation: static-roll .18s steps(3) infinite; }
+.incoming b { position: relative; font-weight: normal; color: var(--act); letter-spacing: .25em; animation: blink .6s steps(1) infinite; }
+.incoming pre { position: relative; margin: 0; width: 100%; min-height: 5.2em; font: inherit; font-size: .72rem; line-height: 1.3;
+  color: var(--sig); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sync-meter .fill { background: var(--act); transition: width .15s linear; }
 
 /* настроение */
@@ -305,5 +319,6 @@ span.hang { display: inline-block; } /* у строчных элементов t
 
 @media (prefers-reduced-motion: reduce) {
   .btn:active, .btn.fire, .lamp, .cursor, .cover-wrap.swap,
-  .halo, .dot.live, .cover-wrap .scan, .crt::after, [data-status="playing"] .np-title { animation: none; }
+  .halo, .dot.live, .cover-wrap .scan, .crt::after, [data-status="playing"] .np-title,
+  [data-status="playing"] .cover-wrap.radio, .incoming::before, .incoming b { animation: none; }
 }

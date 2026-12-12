@@ -22,7 +22,7 @@ def test_parse_iso_duration():
 
 
 def test_pick_prefers_topic_and_skips_unplayable():
-    # клип — не Topic (там видео); remix ближе по длительности, но чужая версия;
+    # клип длиннее на 25 с; remix ближе по длительности, но чужая версия;
     # неembeddable и 18+ встроенный плеер не сыграет
     assert pick(TRACK, items()) == {"video_id": "topic", "duration_ms": 202_000}
 
@@ -38,10 +38,16 @@ def test_pick_nothing_suitable():
     assert pick(TRACK, []) is None
 
 
-def test_pick_only_topic_channels():
-    clip = [{"id": "c", "snippet": {"title": "somewhaat - Твое тело", "channelTitle": "somewhaat"},
-             "contentDetails": {"duration": "PT3M20S"}, "status": {"embeddable": True}}]
-    assert pick(TRACK, clip) is None
+def _upload(vid, dur, channel="somewhaat"):
+    return {"id": vid, "snippet": {"title": "somewhaat - Твое тело", "channelTitle": channel},
+            "contentDetails": {"duration": dur}, "status": {"embeddable": True}}
+
+
+def test_pick_non_topic_only_with_close_duration():
+    assert pick(TRACK, [_upload("c", "PT3M24S")])["video_id"] == "c"  # 4 с — годится
+    assert pick(TRACK, [_upload("c", "PT3M27S")]) is None  # 7 с — клип со вставкой, мимо синхрона
+    # Topic с расхождением 6 с лучше точной загрузки
+    assert pick(TRACK, [_upload("c", "PT3M20S"), _upload("t", "PT3M26S", "somewhaat - Topic")])["video_id"] == "t"
 
 
 def test_live_word_does_not_match_inside_other_words():
