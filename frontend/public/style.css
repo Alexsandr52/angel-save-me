@@ -148,11 +148,12 @@ html { background: var(--void); }
 
 .note { font-size: .8rem; color: var(--dim); max-width: 60ch; }
 .sync-box { display: grid; gap: .4rem; }
-/* радио: плеер YouTube спрятан под обложкой; виден, только если для старта нужно нажать на него */
+/* радио: плеер YouTube спрятан под обложкой. Если браузер требует нажать на плеер (iPhone),
+   прозрачный плеер ложится поверх обложки: нажатие на обложку попадает в него */
 .cover-wrap { isolation: isolate; }
 .yt-slot { position: absolute; inset: 6px; z-index: -1; opacity: 0; pointer-events: none; }
 .yt-slot iframe { display: block; width: 100%; height: 100%; border: 0; }
-.cover-wrap.tap .yt-slot { z-index: 5; opacity: 1; pointer-events: auto; }
+.cover-wrap.tap .yt-slot { z-index: 5; pointer-events: auto; }
 /* обложка светится своим цветом (из Яндекса), пока радио играет — пульсирует */
 .cover-wrap { box-shadow: 0 0 34px -8px color-mix(in srgb, var(--glow, var(--sig)) 65%, transparent); transition: box-shadow .6s; }
 [data-status="playing"] .cover-wrap.radio { animation: glow-pulse 2.6s ease-in-out infinite; }

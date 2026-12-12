@@ -383,6 +383,7 @@ const radio = {
   loadAt: 0,                   // когда попросили ролик: по этому меряем задержку старта
   lag: 2500,                   // сколько YouTube раскачивается до звука; уточняется на каждом треке
   tapAsked: false,             // просили нажать: время старта тогда не про сеть
+  unlocked: false,             // плеер уже играл со звуком: дальше треки включаются сами
   lastSeek: 0, timer: 0, startCheck: 0,
 };
 const coverFree = () => !$("cover-wrap").classList.contains("tap");
@@ -392,6 +393,17 @@ const SAY_OFF_AIR = "station is off air";
 const remember = (on) => { try { on ? localStorage.setItem(RADIO_KEY, "1") : localStorage.removeItem(RADIO_KEY); } catch { /* приватный режим */ } };
 const remembered = () => { try { return localStorage.getItem(RADIO_KEY) === "1"; } catch { return false; } };
 const setTap = (on) => $("cover-wrap").classList.toggle("tap", on);
+// iPhone/iPad (и Telegram на них): звук из встроенного плеера только после нажатия на сам плеер,
+// нажатие на нашу кнопку не считается. Поэтому первый старт там — всегда через нажатие на обложку
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+// просим нажать: прозрачный плеер ложится поверх обложки, нажатие на обложку попадает в него
+function askTap() {
+  radio.tapAsked = true;
+  storm = false;
+  setTap(true);
+  syncStage("tap");
+  radioSay("tap the cover to start the radio");
+}
 
 // ---------- загрузка: лог в стиле conda на обложке, пока идёт переход ----------
 // Сколько займёт этап, заранее не известно: прогресс прыгает к началу этапа и ползёт к его концу.
@@ -419,7 +431,9 @@ function condaLog() {
   const spin = SPIN[meter.spin % SPIN.length];
   const lines = [`Collecting signal metadata: ${k > 0 ? "done" : spin}`];
   if (k >= 1) lines.push(`Solving environment: ${k > 1 ? "done" : spin}`);
-  if (k >= 2) {
+  if (meter.stage === "tap") {
+    lines.push("", `Proceed ([y]/n)? tap the cover${meter.spin % 8 < 4 ? " _" : ""}`);
+  } else if (k >= 2) {
     const t = radio.pending?.track ?? view.snap?.track;
     const name = (t ? t.title : "signal").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "signal";
     const mb = `${(((t?.duration_ms || 200_000) / 1000) * 16 / 1024).toFixed(1)} MB`;
@@ -486,6 +500,7 @@ function onRadioState(e) {
   radio.loadAt = 0;
   radio.tapAsked = false;
   radio.ourPause = false;
+  radio.unlocked = true;
   setTap(false);
   radioSay(SAY_ON);
   if (radio.pending) {
@@ -578,22 +593,21 @@ async function tune(id, snap) {
     return;
   }
   if (radio.ytDuration && at >= radio.ytDuration - 1000) return giveUp(my, snap, "joining on the next track");
+  if (IOS && !radio.unlocked) { // без нажатия на плеер iOS звук не даст: готовим ролик и просим нажать
+    player.cueVideoById({ videoId: r.video_id, startSeconds: at / 1000 });
+    return askTap();
+  }
   syncStage("buffer");
   radio.loadAt = performance.now();
   radio.tapAsked = false;
   player.loadVideoById({ videoId: r.video_id, startSeconds: at / 1000 });
-  // браузер мог не дать включить звук без нажатия на сам плеер. Медленная загрузка выглядит
-  // так же, поэтому ждём подольше; тогда показываем плеер поверх обложки, чтобы на него нажали
+  // браузер мог не дать включить звук сам: ролик не начал ни играть, ни грузиться — просим нажать
   clearTimeout(radio.startCheck);
   radio.startCheck = setTimeout(() => {
     const st = player.getPlayerState();
     if (stale() || (st !== YT.PlayerState.UNSTARTED && st !== YT.PlayerState.CUED)) return;
-    radio.tapAsked = true;
-    transition.end(snap); // убираем взлом с обложки: под ним плеер, на который надо нажать
-    setTap(true);
-    syncStage("tap");
-    radioSay("tap the cover to start the radio");
-  }, 10_000);
+    askTap();
+  }, 6000);
 }
 
 // держим плеер на позиции, которую слышит слушатель: пауза, продолжение, сдвиг больше допуска
