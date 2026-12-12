@@ -236,8 +236,21 @@ html { background: var(--void); }
   .mood-row { grid-template-columns: minmax(0, 220px) 1fr; align-items: start; }
   .cover-wrap { width: min(100%, 46dvh, 420px); }
 }
+/* телефон: всё на один экран, в том числе во встроенном браузере Telegram */
+@media (max-width: 999px) {
+  .top { padding: .5rem 1rem; }
+  .halo { width: 56px; height: 15px; }
+  .logo-text { font-size: 1rem; }
+  .view { padding: .6rem 1rem .8rem; }
+  .view-now { gap: .55rem; }
+  .cover-wrap { width: min(100%, 36dvh, 330px); }
+  .np-title { font-size: 1.25rem; }
+  .btn { min-height: 40px; padding: .4rem .8rem; }
+  .actions { gap: .45rem; }
+  .tabs button { min-height: 48px; }
+}
 @media (max-height: 640px) and (max-width: 999px) {
-  .cover-wrap { width: min(100%, 34dvh); }
+  .cover-wrap { width: min(100%, 30dvh); }
   .np-title { font-size: 1.2rem; }
 }
 /* волна: на всю ширину, контур красный */

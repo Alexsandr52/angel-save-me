@@ -484,7 +484,8 @@ function loadYT() {
 // ролик к треку: запрашиваем сразу при смене трека, у радио есть 3 с запаса
 function radioLookup(id) {
   if (!radio.found.has(id)) {
-    radio.found.set(id, api("/api/radio").catch((error) => ({ error })));
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("/api/radio: timeout")), 15_000));
+    radio.found.set(id, Promise.race([api("/api/radio"), timeout]).catch((error) => ({ error })));
     while (radio.found.size > 6) radio.found.delete(radio.found.keys().next().value);
   }
   return radio.found.get(id);
@@ -605,8 +606,12 @@ async function tune(id, snap) {
   clearTimeout(radio.startCheck);
   radio.startCheck = setTimeout(() => {
     const st = player.getPlayerState();
-    if (stale() || (st !== YT.PlayerState.UNSTARTED && st !== YT.PlayerState.CUED)) return;
-    askTap();
+    if (stale() || st === YT.PlayerState.PLAYING) return;
+    if (st === YT.PlayerState.UNSTARTED || st === YT.PlayerState.CUED) return askTap();
+    // грузится: ждём ещё, но не вечно — иначе экран загрузки так и закроет обложку
+    radio.startCheck = setTimeout(() => {
+      if (!stale() && player.getPlayerState() !== YT.PlayerState.PLAYING) askTap();
+    }, 14_000);
   }, 6000);
 }
 
