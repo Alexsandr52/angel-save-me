@@ -295,6 +295,7 @@ const radio = {
   ourPause: false,             // паузу поставили мы (angel на паузе), а не слушатель
   loadAt: 0,                   // когда попросили ролик: по этому меряем задержку старта
   lag: 2500,                   // сколько YouTube раскачивается до звука; уточняется на каждом треке
+  tapAsked: false,             // просили нажать на плеер: время старта тогда не про сеть
   timer: 0, startCheck: 0,
 };
 const coverFree = () => !state.sync;
@@ -311,7 +312,7 @@ const STAGES = {
   search: [3, 20, "searching the track"],
   player: [20, 50, "loading YouTube"],
   buffer: [50, 85, "buffering"],
-  tap: [85, 85, "tap the player"],
+  tap: [55, 85, "tap the player if it doesn't start"],
   align: [85, 98, "aligning with angel"],
   done: [100, 100, "synced"],
 };
@@ -375,11 +376,12 @@ function loadYT() {
 function onRadioState(e) {
   if (e.data !== YT.PlayerState.PLAYING) return;
   clearTimeout(radio.startCheck);
-  if (radio.loadAt) { // первый звук после загрузки ролика: запоминаем, сколько YouTube раскачивался
+  if (radio.loadAt && !radio.tapAsked) { // первый звук после загрузки ролика: сколько YouTube раскачивался
     const took = performance.now() - radio.loadAt;
     if (took < 30_000) radio.lag = Math.round((radio.lag + took) / 2);
-    radio.loadAt = 0;
   }
+  radio.loadAt = 0;
+  radio.tapAsked = false;
   radio.ourPause = false;
   radioSay(SAY_ON);
   if (meterBusy()) syncStage("align");
@@ -448,18 +450,18 @@ async function tune(trackId) {
   if (radio.ytDuration && at >= radio.ytDuration - 1000) { radio.videoId = null; return fail("joining on the next track"); }
   syncStage("buffer");
   radio.loadAt = performance.now();
+  radio.tapAsked = false;
   player.loadVideoById({ videoId: r.video_id, startSeconds: at / 1000 });
-  // браузер мог не дать запустить звук без нажатия: тогда просим нажать на плеер
+  // браузер мог не дать запустить звук без нажатия. Медленная загрузка выглядит так же
+  // (плеер ещё не стартовал), поэтому ждём подольше и просим мягко
   clearTimeout(radio.startCheck);
   radio.startCheck = setTimeout(() => {
-    if (stale() || player.getPlayerState() === YT.PlayerState.PLAYING) return;
     const st = player.getPlayerState();
-    if (st === YT.PlayerState.UNSTARTED || st === YT.PlayerState.CUED) {
-      radio.loadAt = 0; // после нажатия время старта уже не про сеть
-      syncStage("tap");
-      radioSay("tap the player to start the radio");
-    }
-  }, 4000);
+    if (stale() || (st !== YT.PlayerState.UNSTARTED && st !== YT.PlayerState.CUED)) return;
+    radio.tapAsked = true;
+    syncStage("tap");
+    radioSay("if the radio doesn't start, tap the player");
+  }, 10_000);
 }
 
 // держим плеер рядом с позицией angel: пауза, продолжение, сдвиг больше допуска
