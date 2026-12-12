@@ -153,6 +153,7 @@ html { background: var(--void); }
 .yt-slot iframe { display: block; width: 100%; height: 100%; border: 0; }
 .cover-wrap.radio :is(img, .no-cover, .scan, .reticle) { display: none; }
 .cover-wrap.radio { min-width: 212px; } /* плеер не меньше 200×200 */
+.sync-meter .fill { background: var(--act); transition: width .15s linear; }
 
 /* настроение */
 .range { display: flex; gap: .25rem; margin-bottom: 1rem; }

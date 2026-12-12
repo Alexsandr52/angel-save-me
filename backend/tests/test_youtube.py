@@ -22,7 +22,7 @@ def test_parse_iso_duration():
 
 
 def test_pick_prefers_topic_and_skips_unplayable():
-    # клип длиннее на 25 с — отсев; remix ближе по длительности, но чужая версия;
+    # клип — не Topic (там видео); remix ближе по длительности, но чужая версия;
     # неembeddable и 18+ встроенный плеер не сыграет
     assert pick(TRACK, items()) == {"video_id": "topic", "duration_ms": 202_000}
 
@@ -38,9 +38,15 @@ def test_pick_nothing_suitable():
     assert pick(TRACK, []) is None
 
 
+def test_pick_only_topic_channels():
+    clip = [{"id": "c", "snippet": {"title": "somewhaat - Твое тело", "channelTitle": "somewhaat"},
+             "contentDetails": {"duration": "PT3M20S"}, "status": {"embeddable": True}}]
+    assert pick(TRACK, clip) is None
+
+
 def test_live_word_does_not_match_inside_other_words():
     t = Track("1", "Alive", ["x"], None, None, None, 200_000)
-    vids = [{"id": "a", "snippet": {"title": "x - Alive", "channelTitle": "x"},
+    vids = [{"id": "a", "snippet": {"title": "Alive", "channelTitle": "x - Topic"},
              "contentDetails": {"duration": "PT3M20S"}, "status": {"embeddable": True}}]
     assert pick(t, vids)["video_id"] == "a"
 

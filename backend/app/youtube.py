@@ -53,8 +53,9 @@ def _has_word(word: str, text: str) -> bool:
 def pick(track: Track, items: list[dict]) -> dict | None:
     """Ответ videos.list -> {"video_id", "duration_ms"} лучшего ролика или None.
 
-    Меньше очков — лучше: секунды расхождения длительности, бонусы за канал «… - Topic»
-    (аудио с альбома, тайминг как у Яндекса) и совпадение названия, штраф за чужие версии.
+    Берём только каналы «… - Topic»: это аудио с альбома (тайминг как у Яндекса), а вместо
+    видео там статичная обложка. Меньше очков — лучше: секунды расхождения длительности,
+    бонусы за совпадение названия и артиста, штраф за чужие версии.
     """
     want = track.duration_ms
     title = _norm(track.title)
@@ -73,9 +74,9 @@ def pick(track: Track, items: list[dict]) -> dict | None:
         if not dur or (want and abs(dur - want) > MAX_DIFF_MS):
             continue
         name, channel = snippet.get("title") or "", snippet.get("channelTitle") or ""
+        if not channel.endswith(" - Topic"):
+            continue  # клипы и пользовательские загрузки: там видео, а нужен только звук под обложкой
         score = abs(dur - want) / 1000 if want else 0.0
-        if channel.endswith(" - Topic"):
-            score -= 10
         if title and title in _norm(name):
             score -= 5
         if any(a and (a in _norm(channel) or a in _norm(name)) for a in artists):
@@ -142,7 +143,7 @@ class YouTube:
         query = f"{' '.join(track.artists)} {track.title}".strip()
         try:
             found = await self._fetch("search", {
-                "part": "id", "q": query, "type": "video", "maxResults": "5",
+                "part": "id", "q": query, "type": "video", "maxResults": "10",
                 "videoEmbeddable": "true", "videoSyndicated": "true",
             })
             ids = [i["id"]["videoId"] for i in found.get("items") or [] if (i.get("id") or {}).get("videoId")]

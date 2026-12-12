@@ -281,41 +281,87 @@ function renderNow(n, event) {
 }
 
 // ---------- радио (sync): плеер YouTube, синхронный с angel ----------
-// Звук играет официальный встроенный плеер YouTube; сервер только подбирает ролик к текущему треку.
-// Скрипт YouTube грузится лишь после нажатия sync: остальные посетители к YouTube не обращаются.
+// Звук играет официальный встроенный плеер YouTube (канал «… - Topic»: вместо видео обложка),
+// сервер только подбирает ролик к текущему треку. Скрипт YouTube грузится после нажатия sync;
+// тем, кто уже включал радио, — заранее, в фоне и без звука, чтобы старт был быстрее.
 const SYNC_TOLERANCE_MS = 2500;
+const SEEK_LEAD_MS = 1000;      // перемотка тоже буферизуется: прыгаем чуть вперёд
+const RADIO_KEY = "radio";      // localStorage: включал ли этот слушатель радио раньше
 const radio = {
   player: null, ready: null,   // плеер и обещание его готовности
   trackId: null,               // трек, под который настроено радио (или настраивается)
   videoId: null, ytDuration: 0,
   tuning: 0,                   // номер настройки: ответ на устаревший запрос игнорируем
   ourPause: false,             // паузу поставили мы (angel на паузе), а не слушатель
+  loadAt: 0,                   // когда попросили ролик: по этому меряем задержку старта
+  lag: 2500,                   // сколько YouTube раскачивается до звука; уточняется на каждом треке
   timer: 0, startCheck: 0,
 };
 const coverFree = () => !state.sync;
 const radioSay = (text) => { $("radio-status").textContent = text; };
 const SAY_ON = "radio on: synced with angel";
 const SAY_OFF_AIR = "station is off air";
+const remember = (on) => { try { on ? localStorage.setItem(RADIO_KEY, "1") : localStorage.removeItem(RADIO_KEY); } catch { /* приватный режим */ } };
+const remembered = () => { try { return localStorage.getItem(RADIO_KEY) === "1"; } catch { return false; } };
+
+// ---------- полоса «synchronization» ----------
+// Сколько займёт каждый этап, заранее не известно: полоса прыгает к началу этапа
+// и дальше медленно ползёт к его концу, не доходя до него.
+const STAGES = {
+  search: [3, 20, "searching the track"],
+  player: [20, 50, "loading YouTube"],
+  buffer: [50, 85, "buffering"],
+  tap: [85, 85, "tap the player"],
+  align: [85, 98, "aligning with angel"],
+  done: [100, 100, "synced"],
+};
+const meter = { shown: 0, from: 0, to: 0, timer: 0, hideTimer: 0 };
+function syncStage(name) {
+  const [from, to, label] = STAGES[name];
+  clearTimeout(meter.hideTimer);
+  if ($("sync-meter").hidden) meter.shown = 0;
+  $("sync-meter").hidden = false;
+  $("sync-stage").textContent = `synchronization: ${label}`;
+  meter.from = from; meter.to = to;
+  meter.shown = Math.max(meter.shown, from);
+  if (!meter.timer) meter.timer = setInterval(drawMeter, 150);
+  drawMeter();
+  if (name === "done") meter.hideTimer = setTimeout(hideMeter, 1500);
+}
+function drawMeter() {
+  if (meter.shown < meter.to) meter.shown += (meter.to - meter.shown) * 0.035;
+  const p = Math.floor(meter.shown);
+  $("sync-fill").style.width = `${p}%`;
+  $("sync-pct").textContent = `${p}%`;
+}
+function hideMeter() {
+  clearInterval(meter.timer); clearTimeout(meter.hideTimer);
+  meter.timer = 0;
+  $("sync-meter").hidden = true;
+}
+const meterBusy = () => !$("sync-meter").hidden && meter.to < 100;
 
 function loadYT() {
   if (radio.ready) return radio.ready;
   const timeout = (ms, reject) => setTimeout(() => reject(new Error("timeout")), ms);
   radio.ready = new Promise((resolve, reject) => {
-    const t = timeout(10_000, reject);
+    if (window.YT?.Player) return resolve(); // скрипт уже загружен прошлой попыткой
+    const t = timeout(20_000, reject); // YouTube из РФ бывает очень медленным: не путаем с недоступным
     window.onYouTubeIframeAPIReady = () => { clearTimeout(t); resolve(); };
     const s = el("script", { src: "https://www.youtube.com/iframe_api", async: true });
     s.onerror = () => { clearTimeout(t); reject(new Error("load")); };
     document.head.append(s);
   }).then(() => new Promise((resolve, reject) => {
-    const t = timeout(10_000, reject);
+    const t = timeout(20_000, reject);
     radio.player = new YT.Player("yt", {
       host: "https://www.youtube-nocookie.com",
       width: "100%", height: "100%",
-      playerVars: { playsinline: 1, rel: 0 },
+      // без кнопок и полоски: слушатель не уводит плеер от позиции angel
+      playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3 },
       events: {
         onReady: () => { clearTimeout(t); resolve(radio.player); },
         onStateChange: onRadioState,
-        onError: () => radioSay("this track can't play here, radio resumes on the next one"),
+        onError: () => { hideMeter(); radioSay("this track can't play here, radio resumes on the next one"); },
       },
     });
   }));
@@ -327,17 +373,23 @@ function loadYT() {
 }
 
 function onRadioState(e) {
-  if (e.data === YT.PlayerState.PLAYING) {
-    clearTimeout(radio.startCheck);
-    radio.ourPause = false;
-    radioSay(SAY_ON);
-    follow(); // старт мог занять время: сразу подтягиваем позицию
+  if (e.data !== YT.PlayerState.PLAYING) return;
+  clearTimeout(radio.startCheck);
+  if (radio.loadAt) { // первый звук после загрузки ролика: запоминаем, сколько YouTube раскачивался
+    const took = performance.now() - radio.loadAt;
+    if (took < 30_000) radio.lag = Math.round((radio.lag + took) / 2);
+    radio.loadAt = 0;
   }
+  radio.ourPause = false;
+  radioSay(SAY_ON);
+  if (meterBusy()) syncStage("align");
+  follow(); // старт мог занять время: сразу подтягиваем позицию
 }
 
 function radioStop() {
   clearTimeout(radio.startCheck);
   radio.videoId = null;
+  radio.loadAt = 0;
   radio.player?.stopVideo?.();
 }
 
@@ -345,7 +397,7 @@ function radioStop() {
 function radioUpdate() {
   const n = state.now;
   if (!n?.track || n.status === "offline") {
-    radio.tuning++; radio.trackId = null; radioStop(); radioSay(SAY_OFF_AIR);
+    radio.tuning++; radio.trackId = null; radioStop(); hideMeter(); radioSay(SAY_OFF_AIR);
     return;
   }
   if (n.track.id !== radio.trackId) tune(n.track.id);
@@ -355,49 +407,59 @@ function radioUpdate() {
 async function tune(trackId) {
   const my = ++radio.tuning;
   const stale = () => my !== radio.tuning || !state.sync;
+  const fail = (text) => { if (!stale()) { hideMeter(); radioSay(text); } };
   radio.trackId = trackId; // до ответа сервера: события прогресса не запускают поиск повторно
   radioStop();
+  syncStage("search");
   radioSay("tuning in…");
   let r;
   try {
     r = await api("/api/radio");
   } catch (e) {
-    if (!stale()) radioSay(e.message.endsWith(": 404") ? "radio is not set up on this station" : "radio link failed, retrying on the next track");
-    return;
+    return fail(e.message.endsWith(": 404") ? "radio is not set up on this station" : "radio link failed, retrying on the next track");
   }
   if (stale()) return;
   // сервер уже на другом треке: событие о нём вот-вот придёт по SSE и запустит настройку заново
   if (r.track_id !== trackId) return;
   if (!r.video_id) {
-    radioSay(r.reason === "quota" ? "radio search limit reached for today"
+    return fail(r.reason === "quota" ? "radio search limit reached for today"
       : r.reason === "error" ? "radio link failed, retrying on the next track"
       : r.reason === "offline" ? SAY_OFF_AIR
       : "this track isn't on YouTube, radio resumes on the next one");
-    return;
   }
   let player;
+  if (!radio.player) syncStage("player");
   try {
     player = await loadYT();
   } catch {
-    if (!stale()) radioSay("YouTube is unreachable. In Russia you may need a VPN");
-    return;
+    return fail("YouTube is unreachable. In Russia you may need a VPN");
   }
   if (stale()) return;
   radio.videoId = r.video_id;
   radio.ytDuration = r.yt_duration_ms;
-  const at = livePosition();
-  if (radio.ytDuration && at >= radio.ytDuration - 1000) { radioSay("joining on the next track"); radio.videoId = null; return; }
-  if (state.now.status === "playing") {
-    player.loadVideoById({ videoId: r.video_id, startSeconds: at / 1000 });
-    // браузер мог не дать запустить звук без нажатия: тогда просим нажать на плеер
-    clearTimeout(radio.startCheck);
-    radio.startCheck = setTimeout(() => {
-      if (!stale() && player.getPlayerState() !== YT.PlayerState.PLAYING) radioSay("tap the player to start the radio");
-    }, 2000);
-  } else {
-    player.cueVideoById({ videoId: r.video_id, startSeconds: at / 1000 });
+  if (state.now.status !== "playing") {
+    player.cueVideoById({ videoId: r.video_id, startSeconds: livePosition() / 1000 });
+    hideMeter();
     radioSay("angel paused");
+    return;
   }
+  // стартуем с упреждением: пока YouTube раскачивается, angel уйдёт вперёд на radio.lag
+  const at = livePosition() + radio.lag;
+  if (radio.ytDuration && at >= radio.ytDuration - 1000) { radio.videoId = null; return fail("joining on the next track"); }
+  syncStage("buffer");
+  radio.loadAt = performance.now();
+  player.loadVideoById({ videoId: r.video_id, startSeconds: at / 1000 });
+  // браузер мог не дать запустить звук без нажатия: тогда просим нажать на плеер
+  clearTimeout(radio.startCheck);
+  radio.startCheck = setTimeout(() => {
+    if (stale() || player.getPlayerState() === YT.PlayerState.PLAYING) return;
+    const st = player.getPlayerState();
+    if (st === YT.PlayerState.UNSTARTED || st === YT.PlayerState.CUED) {
+      radio.loadAt = 0; // после нажатия время старта уже не про сеть
+      syncStage("tap");
+      radioSay("tap the player to start the radio");
+    }
+  }, 4000);
 }
 
 // держим плеер рядом с позицией angel: пауза, продолжение, сдвиг больше допуска
@@ -409,18 +471,31 @@ function follow() {
   const S = YT.PlayerState;
   if (n.status === "paused") {
     if (st === S.PLAYING || st === S.BUFFERING) { radio.ourPause = true; p.pauseVideo(); }
+    hideMeter();
     radioSay("angel paused");
     return;
   }
   const target = livePosition();
   if (radio.ytDuration && target >= radio.ytDuration - 500) return; // ролик кончился раньше трека: ждём следующий
   // angel продолжил после паузы (наша пауза или ролик только подготовлен на паузе)
-  if ((st === S.PAUSED && radio.ourPause) || st === S.CUED) { radio.ourPause = false; p.seekTo(target / 1000, true); p.playVideo(); return; }
-  if (st === S.PLAYING && Math.abs(p.getCurrentTime() * 1000 - target) > SYNC_TOLERANCE_MS) p.seekTo(target / 1000, true);
+  if ((st === S.PAUSED && radio.ourPause) || st === S.CUED) {
+    radio.ourPause = false;
+    syncStage("align");
+    p.seekTo((target + SEEK_LEAD_MS) / 1000, true); p.playVideo();
+    return;
+  }
+  if (st !== S.PLAYING) return;
+  if (Math.abs(p.getCurrentTime() * 1000 - target) > SYNC_TOLERANCE_MS) {
+    syncStage("align");
+    p.seekTo((target + SEEK_LEAD_MS) / 1000, true);
+  } else if (meterBusy()) {
+    syncStage("done");
+  }
 }
 
 function toggleSync(on = !state.sync) {
   state.sync = on;
+  remember(on);
   $("sync-btn").setAttribute("aria-pressed", String(on));
   $("sync-label").textContent = on ? "sync: on" : "sync";
   $("sync-box").hidden = !on;
@@ -433,7 +508,7 @@ function toggleSync(on = !state.sync) {
     radioUpdate();
     radio.timer = setInterval(follow, 3000);
   } else {
-    radio.tuning++; radio.trackId = null; radioStop();
+    radio.tuning++; radio.trackId = null; radioStop(); hideMeter();
   }
   return on ? "radio on" : "radio off";
 }
@@ -684,6 +759,8 @@ async function main() {
   document.addEventListener("visibilitychange", resume);
   addEventListener("pageshow", (e) => { if (e.persisted) resume(); });
   loadMood(); loadHistory(); loadPlaylist(); loadWave();
+  // слушал радио раньше: заранее и без звука готовим плеер YouTube, чтобы sync включался быстрее
+  if (remembered()) setTimeout(() => loadYT().catch(() => {}), 1500);
   const utc = () => ($("utc").textContent = new Date().toISOString().slice(11, 19));
   utc();
   setInterval(() => { renderBar(); utc(); }, 1000);
