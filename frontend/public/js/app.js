@@ -114,7 +114,7 @@ function hangText() {
 // обложка: битые блоки поверх картинки
 function coverBlocks() {
   const wrap = $("cover-wrap");
-  if (!visible(wrap)) return;
+  if (!visible(wrap) || !coverFree()) return;
   const layer = el("div", { className: "gl-blocks" });
   for (let i = 0; i < 4 + Math.floor(Math.random() * 7); i++) {
     const b = el("i");
@@ -128,8 +128,8 @@ function coverBlocks() {
 
 const GLITCHES = [
   [4, hangText],
-  [2, () => glitch($("cover-wrap"), "gl-lost", rnd(400, 1600))], // картинка пропала: «сигнал потерян»
-  [3, () => glitch($("cover-wrap"), "gl-tear", 420)], // обложку рвёт на полосы
+  [2, () => coverFree() && glitch($("cover-wrap"), "gl-lost", rnd(400, 1600))], // картинка пропала: «сигнал потерян»
+  [3, () => coverFree() && glitch($("cover-wrap"), "gl-tear", 420)], // обложку рвёт на полосы
   [3, coverBlocks],
   [3, () => glitch(pick([...document.querySelectorAll( // элемент «падает» и встаёт на место
     ".view:not([hidden]) .btn, .np-meta, .tabs button, .station-time, .link-state, .view:not([hidden]) .path, .progress, .logo")]
@@ -229,13 +229,19 @@ function showView(name) {
 }
 
 // ---------- now playing ----------
+// где сейчас трек у angel: последний прогресс + сколько прошло с его получения
+function livePosition() {
+  const n = state.now;
+  if (!n || n.status === "offline") return 0;
+  let p = n.progress_ms;
+  if (n.status === "playing") p += performance.now() - state.receivedAt;
+  return n.duration_ms ? Math.min(p, n.duration_ms) : p;
+}
 function renderBar() {
   const n = state.now;
   const live = n && n.status !== "offline";
-  let p = live ? n.progress_ms : 0;
-  if (live && n.status === "playing") p += performance.now() - state.receivedAt;
+  const p = livePosition();
   const dur = live ? n.duration_ms : 0;
-  if (dur) p = Math.min(p, dur);
   $("np-fill").style.width = dur ? `${(p / dur) * 100}%` : "0";
   $("np-pos").textContent = fmt(p);
   $("np-dur").textContent = fmt(dur);
@@ -263,31 +269,173 @@ function renderNow(n, event) {
   renderBar();
 
   if (event === "track" && t && t.id !== state.lastTrackId) {
-    if (state.lastTrackId !== null && !reduced) {
+    if (state.lastTrackId !== null && !reduced && coverFree()) {
       const w = $("cover-wrap");
       w.classList.remove("swap"); void w.offsetWidth; w.classList.add("swap");
     }
-    if (state.sync && state.lastTrackId !== null) pushSync(t);
     loadHistory();
   }
   if (t) state.lastTrackId = t.id;
+  if (state.sync) radioUpdate();
   document.title = t && n.status === "playing" ? `▶ ${t.title} — angel save me` : "angel save me";
 }
 
-// ---------- sync ----------
-function pushSync(t) {
-  const feed = $("sync-feed");
-  const a = el("a", { href: t.url, target: "_blank", rel: "noopener", textContent: `${t.artists.join(", ")} — ${t.title}` });
-  feed.prepend(el("div", {}, el("span", { className: "dim", textContent: `[${clock(Date.now() / 1000)}] incoming transmission: ` }), a));
-  while (feed.children.length > 5) feed.lastChild.remove();
+// ---------- радио (sync): плеер YouTube, синхронный с angel ----------
+// Звук играет официальный встроенный плеер YouTube; сервер только подбирает ролик к текущему треку.
+// Скрипт YouTube грузится лишь после нажатия sync: остальные посетители к YouTube не обращаются.
+const SYNC_TOLERANCE_MS = 2500;
+const radio = {
+  player: null, ready: null,   // плеер и обещание его готовности
+  trackId: null,               // трек, под который настроено радио (или настраивается)
+  videoId: null, ytDuration: 0,
+  tuning: 0,                   // номер настройки: ответ на устаревший запрос игнорируем
+  ourPause: false,             // паузу поставили мы (angel на паузе), а не слушатель
+  timer: 0, startCheck: 0,
+};
+const coverFree = () => !state.sync;
+const radioSay = (text) => { $("radio-status").textContent = text; };
+const SAY_ON = "radio on: synced with angel";
+const SAY_OFF_AIR = "station is off air";
+
+function loadYT() {
+  if (radio.ready) return radio.ready;
+  const timeout = (ms, reject) => setTimeout(() => reject(new Error("timeout")), ms);
+  radio.ready = new Promise((resolve, reject) => {
+    const t = timeout(10_000, reject);
+    window.onYouTubeIframeAPIReady = () => { clearTimeout(t); resolve(); };
+    const s = el("script", { src: "https://www.youtube.com/iframe_api", async: true });
+    s.onerror = () => { clearTimeout(t); reject(new Error("load")); };
+    document.head.append(s);
+  }).then(() => new Promise((resolve, reject) => {
+    const t = timeout(10_000, reject);
+    radio.player = new YT.Player("yt", {
+      host: "https://www.youtube-nocookie.com",
+      width: "100%", height: "100%",
+      playerVars: { playsinline: 1, rel: 0 },
+      events: {
+        onReady: () => { clearTimeout(t); resolve(radio.player); },
+        onStateChange: onRadioState,
+        onError: () => radioSay("this track can't play here, radio resumes on the next one"),
+      },
+    });
+  }));
+  radio.ready.catch(() => { // в следующий раз пробуем заново, с чистым местом под плеер
+    radio.ready = null; radio.player = null;
+    $("yt-slot").replaceChildren(el("div", { id: "yt" }));
+  });
+  return radio.ready;
 }
+
+function onRadioState(e) {
+  if (e.data === YT.PlayerState.PLAYING) {
+    clearTimeout(radio.startCheck);
+    radio.ourPause = false;
+    radioSay(SAY_ON);
+    follow(); // старт мог занять время: сразу подтягиваем позицию
+  }
+}
+
+function radioStop() {
+  clearTimeout(radio.startCheck);
+  radio.videoId = null;
+  radio.player?.stopVideo?.();
+}
+
+// вызывается на каждом событии SSE, пока радио включено
+function radioUpdate() {
+  const n = state.now;
+  if (!n?.track || n.status === "offline") {
+    radio.tuning++; radio.trackId = null; radioStop(); radioSay(SAY_OFF_AIR);
+    return;
+  }
+  if (n.track.id !== radio.trackId) tune(n.track.id);
+  else follow();
+}
+
+async function tune(trackId) {
+  const my = ++radio.tuning;
+  const stale = () => my !== radio.tuning || !state.sync;
+  radio.trackId = trackId; // до ответа сервера: события прогресса не запускают поиск повторно
+  radioStop();
+  radioSay("tuning in…");
+  let r;
+  try {
+    r = await api("/api/radio");
+  } catch (e) {
+    if (!stale()) radioSay(e.message.endsWith(": 404") ? "radio is not set up on this station" : "radio link failed, retrying on the next track");
+    return;
+  }
+  if (stale()) return;
+  // сервер уже на другом треке: событие о нём вот-вот придёт по SSE и запустит настройку заново
+  if (r.track_id !== trackId) return;
+  if (!r.video_id) {
+    radioSay(r.reason === "quota" ? "radio search limit reached for today"
+      : r.reason === "error" ? "radio link failed, retrying on the next track"
+      : r.reason === "offline" ? SAY_OFF_AIR
+      : "this track isn't on YouTube, radio resumes on the next one");
+    return;
+  }
+  let player;
+  try {
+    player = await loadYT();
+  } catch {
+    if (!stale()) radioSay("YouTube is unreachable. In Russia you may need a VPN");
+    return;
+  }
+  if (stale()) return;
+  radio.videoId = r.video_id;
+  radio.ytDuration = r.yt_duration_ms;
+  const at = livePosition();
+  if (radio.ytDuration && at >= radio.ytDuration - 1000) { radioSay("joining on the next track"); radio.videoId = null; return; }
+  if (state.now.status === "playing") {
+    player.loadVideoById({ videoId: r.video_id, startSeconds: at / 1000 });
+    // браузер мог не дать запустить звук без нажатия: тогда просим нажать на плеер
+    clearTimeout(radio.startCheck);
+    radio.startCheck = setTimeout(() => {
+      if (!stale() && player.getPlayerState() !== YT.PlayerState.PLAYING) radioSay("tap the player to start the radio");
+    }, 2000);
+  } else {
+    player.cueVideoById({ videoId: r.video_id, startSeconds: at / 1000 });
+    radioSay("angel paused");
+  }
+}
+
+// держим плеер рядом с позицией angel: пауза, продолжение, сдвиг больше допуска
+function follow() {
+  const p = radio.player;
+  if (!state.sync || !radio.videoId || !p?.getPlayerState) return;
+  const n = state.now;
+  const st = p.getPlayerState();
+  const S = YT.PlayerState;
+  if (n.status === "paused") {
+    if (st === S.PLAYING || st === S.BUFFERING) { radio.ourPause = true; p.pauseVideo(); }
+    radioSay("angel paused");
+    return;
+  }
+  const target = livePosition();
+  if (radio.ytDuration && target >= radio.ytDuration - 500) return; // ролик кончился раньше трека: ждём следующий
+  // angel продолжил после паузы (наша пауза или ролик только подготовлен на паузе)
+  if ((st === S.PAUSED && radio.ourPause) || st === S.CUED) { radio.ourPause = false; p.seekTo(target / 1000, true); p.playVideo(); return; }
+  if (st === S.PLAYING && Math.abs(p.getCurrentTime() * 1000 - target) > SYNC_TOLERANCE_MS) p.seekTo(target / 1000, true);
+}
+
 function toggleSync(on = !state.sync) {
   state.sync = on;
   $("sync-btn").setAttribute("aria-pressed", String(on));
   $("sync-label").textContent = on ? "sync: on" : "sync";
   $("sync-box").hidden = !on;
-  if (on && state.now?.track) pushSync(state.now.track);
-  return on ? "sync enabled" : "sync disabled";
+  $("cover-wrap").classList.toggle("radio", on);
+  $("yt-slot").hidden = !on;
+  clearInterval(radio.timer);
+  if (on) {
+    loadYT().catch(() => {}); // начинаем грузить плеер сразу, пока идёт поиск ролика
+    radio.trackId = null;
+    radioUpdate();
+    radio.timer = setInterval(follow, 3000);
+  } else {
+    radio.tuning++; radio.trackId = null; radioStop();
+  }
+  return on ? "radio on" : "radio off";
 }
 
 // ---------- SSE ----------
@@ -314,7 +462,7 @@ function connect() {
 // При возврате обновляем состояние и, если EventSource сдался, открываем его заново.
 function resume() {
   if (document.hidden) return;
-  // "track": если в фоне сменился трек, обновятся журнал и лента синхрона (renderNow сверяет id)
+  // "track": если в фоне сменился трек, обновятся журнал и радио (renderNow сверяет id)
   api("/api/now")
     .then((n) => { if (!state.now || n.server_time >= state.now.server_time) renderNow(n, "track"); }) // не затираем более свежее из SSE
     .catch((e) => { console.warn("resume /api/now", e); setConn("err", "no link to station"); });

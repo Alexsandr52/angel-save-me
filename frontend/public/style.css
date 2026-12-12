@@ -148,8 +148,11 @@ html { background: var(--void); }
 
 .note { font-size: .8rem; color: var(--dim); max-width: 60ch; }
 .sync-box { display: grid; gap: .4rem; }
-.sync-feed { display: grid; gap: .25rem; font-size: .85rem; }
-.sync-feed a { color: var(--act); }
+/* радио: плеер YouTube на месте обложки. Поверх плеера ничего не рисуем (правила YouTube) */
+.yt-slot { position: absolute; inset: 6px; background: #000; }
+.yt-slot iframe { display: block; width: 100%; height: 100%; border: 0; }
+.cover-wrap.radio :is(img, .no-cover, .scan, .reticle) { display: none; }
+.cover-wrap.radio { min-width: 212px; } /* плеер не меньше 200×200 */
 
 /* настроение */
 .range { display: flex; gap: .25rem; margin-bottom: 1rem; }

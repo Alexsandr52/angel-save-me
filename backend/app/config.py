@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     db_path: str = "angel.db"
     static_dir: str = ""
     ynison_dump: str = ""
+    # радио на сайте: поиск текущего трека на YouTube (звук играет встроенный плеер YouTube)
+    youtube_api_key: str = ""
+    youtube_proxy: str = ""  # http://user:pass@host:port, если googleapis недоступен с сервера
     # опрос очереди, если Ynison недоступен
     poll_interval_s: float = 15.0
     # трек считается пропущенным, если прослушан меньше этой доли

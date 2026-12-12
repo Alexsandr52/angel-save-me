@@ -55,19 +55,20 @@ class DropMessageAccess(logging.Filter):
         return not (len(args) >= 3 and str(args[2]).startswith("/api/msg"))
 
 
-def install_redaction(secret: str) -> None:
+def install_redaction(*secrets: str) -> None:
     """Фильтр на все обработчики: корневые и uvicorn (у них свои обработчики и propagate=False)."""
     for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
         for h in logging.getLogger(name).handlers:
-            if not any(isinstance(f, RedactToken) for f in h.filters):
-                h.addFilter(RedactToken(secret))
+            for secret in filter(None, secrets):
+                if not any(isinstance(f, RedactToken) and f._secret == secret for f in h.filters):
+                    h.addFilter(RedactToken(secret))
     access = logging.getLogger("uvicorn.access")
     if not any(isinstance(f, DropMessageAccess) for f in access.filters):
         access.addFilter(DropMessageAccess())
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-install_redaction(settings.yandex_token)
+install_redaction(settings.yandex_token, settings.youtube_api_key)
 log = logging.getLogger("angel")
 
 RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
@@ -101,7 +102,7 @@ async def _backfill(yandex, store: Store) -> None:
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
-    install_redaction(settings.yandex_token)  # uvicorn мог перенастроить логи после импорта
+    install_redaction(settings.yandex_token, settings.youtube_api_key)  # uvicorn мог перенастроить логи после импорта
     store = Store(settings.db_path)
     tasks: list[asyncio.Task] = []
     app.state.yandex = None
@@ -126,9 +127,16 @@ async def lifespan(app: FastAPI):
     tasks.append(asyncio.create_task(hub.keepalive()))
     app.state.hub = hub
     app.state.store = store
+    app.state.youtube = None
+    if settings.youtube_api_key:
+        from .youtube import YouTube
+
+        app.state.youtube = YouTube(settings.youtube_api_key, settings.youtube_proxy)
     yield
     for t in tasks:
         t.cancel()
+    if app.state.youtube is not None:
+        await app.state.youtube.close()
 
 
 app = FastAPI(title="angel save me", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -263,6 +271,26 @@ async def wave(request: Request):
         "track": t["url"] if t else None,
         "genre": t["genre"] if t else None,
         "genre_url": f"https://music.yandex.ru/genre/{quote(t['genre'], safe='')}" if t and t.get("genre") else None,
+    }
+
+
+@app.get("/api/radio")
+async def radio(request: Request):
+    """Ролик YouTube для текущего трека. Ищем только то, что играет сейчас: произвольные id
+    снаружи не принимаем, чтобы никто не мог сжечь квоту API."""
+    yt = request.app.state.youtube
+    if yt is None:
+        raise HTTPException(404, "radio disabled")
+    hub = request.app.state.hub
+    track = hub.track
+    if track is None or hub.status() == "offline":
+        return {"track_id": None, "video_id": None, "yt_duration_ms": 0, "reason": "offline"}
+    found, reason = await yt.find(track)
+    return {
+        "track_id": track.id,
+        "video_id": found["video_id"] if found else None,
+        "yt_duration_ms": found["duration_ms"] if found else 0,
+        "reason": reason,
     }
 
 

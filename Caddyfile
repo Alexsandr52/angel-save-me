@@ -28,7 +28,7 @@
 	header @public Strict-Transport-Security "max-age=31536000"
 	@app not path /palettes.html
 	header @app {
-		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://*.yandex.net; connect-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://*.yandex.net; connect-src 'self'; font-src 'self'; style-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 	}
 	# сайт без сборки, имена файлов не меняются: браузер обязан сверять ETag, иначе после деплоя
 	# держит старые app.js/style.css часами. Шрифт и картинки можно кэшировать надолго.

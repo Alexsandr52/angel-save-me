@@ -1,0 +1,15 @@
+{
+ "items": [
+  {"id": "clip", "snippet": {"title": "somewhaat - Твое тело (Official Video)", "channelTitle": "somewhaat"},
+   "contentDetails": {"duration": "PT3M45S"}, "status": {"embeddable": true, "privacyStatus": "public"}},
+  {"id": "remix", "snippet": {"title": "somewhaat - Твое тело (Remix)", "channelTitle": "random"},
+   "contentDetails": {"duration": "PT3M21S"}, "status": {"embeddable": true, "privacyStatus": "public"}},
+  {"id": "noembed", "snippet": {"title": "Твое тело", "channelTitle": "somewhaat - Topic"},
+   "contentDetails": {"duration": "PT3M20S"}, "status": {"embeddable": false, "privacyStatus": "public"}},
+  {"id": "topic", "snippet": {"title": "Твое тело", "channelTitle": "somewhaat - Topic"},
+   "contentDetails": {"duration": "PT3M22S"}, "status": {"embeddable": true, "privacyStatus": "public"}},
+  {"id": "age", "snippet": {"title": "Твое тело", "channelTitle": "somewhaat"},
+   "contentDetails": {"duration": "PT3M20S", "contentRating": {"ytRating": "ytAgeRestricted"}},
+   "status": {"embeddable": true, "privacyStatus": "public"}}
+ ]
+}

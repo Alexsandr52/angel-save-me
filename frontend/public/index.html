@@ -39,7 +39,7 @@
 
   <main class="views">
     <section id="v-now" class="view view-now" aria-label="now playing">
-      <div class="cover-wrap" id="cover-wrap"><span class="no-cover" aria-hidden="true">no image</span><img id="cover" alt=""><div class="scan"></div><span class="reticle" aria-hidden="true"></span></div>
+      <div class="cover-wrap" id="cover-wrap"><span class="no-cover" aria-hidden="true">no image</span><img id="cover" alt=""><div class="scan"></div><span class="reticle" aria-hidden="true"></span><div id="yt-slot" class="yt-slot" hidden><div id="yt"></div></div></div>
       <div class="np-text">
         <p id="np-title" class="np-title">—</p>
         <p id="np-artist" class="np-artist">—</p>
@@ -55,8 +55,7 @@
         <a id="wave-btn" class="btn btn-alt btn-wave" href="#" target="_blank" rel="noopener" hidden><span class="glyph" aria-hidden="true">◎</span>join my wave</a>
       </div>
       <div id="sync-box" class="sync-box" hidden>
-        <p class="note">Sync is on: a link shows up here on every new track. No audio is streamed, you listen on your own device.</p>
-        <div id="sync-feed" class="sync-feed" aria-live="polite"></div>
+        <p id="radio-status" class="note" aria-live="polite"></p>
       </div>
     </section>
 
